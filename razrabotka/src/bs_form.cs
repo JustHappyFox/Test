@@ -304,7 +304,7 @@ public class BsForm : Form {
     readonly Dictionary<string, Control> inp = new Dictionary<string, Control>();
     readonly List<Card> cards = new List<Card>();
     readonly Panel content = new Panel();
-    readonly Label head = new Label(), headSub = new Label(), status = new Label(), shemaNote = new Label(), kabelNote = new Label(), potNote = new Label(), obNote = new Label();
+    readonly Label head = new Label(), headSub = new Label(), status = new Label(), shemaNote = new Label(), kabelNote = new Label(), potNote = new Label(), obNote = new Label(), trNote = new Label();
     readonly ToolTip tip = new ToolTip();
     public StartMenu Home;
     public Form Back;
@@ -547,8 +547,16 @@ public class BsForm : Form {
         Seg bal = new Seg("абонента", "РУП «МИНСКЭНЕРГО»");
         Reg("balans", bal);
         c.Grid.Row(F("Участок от границы до учёта на балансе (абонента - потери прибавляются, РУП - вычитаются)", bal, 40));
-        c.Grid.Row(F("Силовой трансформатор между границей и учётом (табл. Б.1-Б.3)", C("tr_tip", "нет"), 22), F("Uнт, кВ", T("tr_u", null), 6),
+        c.Grid.Row(F("Силовой трансформатор между границей и учётом (книга ТКП, табл. Б.1-Б.3, или свой по паспорту)", C("tr_tip", "нет"), 22), F("Uнт, кВ", T("tr_u", null), 6),
             F("Rт, Ом", T("tr_r", null), 7), F("Xт, Ом", T("tr_x", null), 7), F("ΔPхх, кВт", T("tr_dp", null), 8), F("ΔQхх, квар", T("tr_dq", null), 8));
+        // 30.11: нового трансформатора нет в книге - данные из паспорта (с сайта завода) в свой справочник
+        Button pass = Ui.Button("По паспорту…", false);
+        pass.Name = "trPass";
+        pass.Click += delegate { TrPassport(); };
+        tip.SetToolTip(pass, "Трансформатора нет в книге ТКП (новые ТМГ, ТМГ12 и т.п.) - ввести данные из паспорта: программа посчитает Rт, Xт, ΔQхх и запомнит");
+        trNote.Font = St.Small;
+        trNote.ForeColor = St.Hint;
+        c.Grid.Row(F(null, trNote, 0), F(" ", pass, 16));
         linii = new RowList(new string[] { "Uн, кВ", "Марка, сечение", "L, км (или «44 м»)", "r0, Ом/км", "Rл, Ом", "x0, Ом/км", "q30, квар/км" },
             new int[] { 6, 0, 8, 8, 9, 8, 9 },
             new bool[] { true, true, false, false, false, false, false },
@@ -698,6 +706,7 @@ public class BsForm : Form {
             linii.SetItems(1, Cables());
             List<string> tr = new List<string>();
             tr.Add("нет");
+            Trafo.Own = lists.Get("БС: трансформаторы по паспорту");
             tr.AddRange(Trafo.Types());
             Items("tr_tip", tr);
             List<string> rz = new List<string>();
@@ -1006,8 +1015,129 @@ public class BsForm : Form {
     void TrFor() {
         TrafoInfo t = Trafo.Find(V("tr_tip"));
         if (t == null) { if (V("tr_tip") == "нет" || V("tr_tip").Length == 0) foreach (string k in new string[] { "tr_u", "tr_r", "tr_x", "tr_dp", "tr_dq" }) SetV(k, ""); return; }
+        // написание - как в справочнике («тм 250/10» -> «ТМ-250/10»); ТМГ без паспорта остаётся как набрали
+        if (t.From.IndexOf("вместо") < 0 && V("tr_tip") != t.Type) { SetV("tr_tip", t.Type); return; }
         SetV("tr_u", PotScheme.N(t.Unt)); SetV("tr_r", PotScheme.N(t.R)); SetV("tr_x", PotScheme.N(t.X)); SetV("tr_dp", PotScheme.N(t.DP)); SetV("tr_dq", PotScheme.N(t.DQ));
     }
+
+    // откуда данные трансформатора: книга, паспорт или «вместо» (ТМГ без паспорта - как ТМ)
+    void TrNote() {
+        string tip = V("tr_tip");
+        string t = "";
+        if (tip.Length > 0 && tip != "нет") {
+            TrafoInfo i = Trafo.Find(tip);
+            if (i == null) t = "«" + tip + "» нет в книге ТКП и в своём справочнике - нажмите «По паспорту…» и введите данные из паспорта (или впишите Rт, Xт, ΔPхх, ΔQхх сами).";
+            else if (i.Passport) t = "По паспорту: Sн " + PotScheme.N(i.S) + " кВА, ΔPкз " + (i.Pk >= 0 ? PotScheme.N(i.Pk) : "?") + " кВт, uк " + (i.Uk >= 0 ? PotScheme.N(i.Uk) : "?") +
+                " %, Iхх " + (i.Ixx >= 0 ? PotScheme.N(i.Ixx) : "?") + " %  ->  Rт = ΔPкз·Uн²/Sн²·10³, Xт = uк·Uн²/(100·Sн)·10³, ΔQхх = Iхх·Sн/100.";
+            else if (i.From.IndexOf("вместо") >= 0) t = i.From + ": у новых ТМГ потери меньше, чем у старых ТМ, - лучше взять паспорт (кнопка «По паспорту…»).";
+            else t = "Данные - " + i.From + ".";
+        }
+        trNote.Text = t;
+        if (IsHandleCreated) LayoutCards();
+    }
+
+    static bool PassNum(TextBox t, out double d) { return Trafo.Num(t.Text, out d); }
+
+    // окно «Трансформатор по паспорту»: тип, Uн, Sн, ΔPхх, ΔPкз, uк, Iхх -> Rт, Xт, ΔQхх; сохраняется в справочник
+    void TrPassport() {
+        string cur = V("tr_tip") == "нет" ? "" : V("tr_tip");
+        TrafoInfo was = Trafo.OwnFind(cur);
+        using (Form f = new Form()) {
+            f.Text = "Трансформатор по паспорту";
+            f.Font = St.Base;
+            f.BackColor = St.Surface;
+            f.FormBorderStyle = FormBorderStyle.FixedDialog;
+            f.StartPosition = FormStartPosition.CenterParent;
+            f.MaximizeBox = f.MinimizeBox = false;
+            f.ShowInTaskbar = false;
+            f.ClientSize = new Size(560, 440);
+            Label help = Ui.Caption("Трансформатора нет в книге ТКП - данные с таблички, из паспорта, протокола испытаний или с сайта завода-изготовителя. " +
+                "Сохраняется в справочник [БС: трансформаторы по паспорту] - дальше выбирается из списка.");
+            help.SetBounds(16, 10, 528, 58);
+            help.TextAlign = ContentAlignment.TopLeft;
+            f.Controls.Add(help);
+            string[][] rows = {
+                new string[] { "Тип (как на табличке)", "ТМГ12-630/10" },
+                new string[] { "Uн обмотки ВН, кВ", "10" },
+                new string[] { "Sн, кВА (мощность)", "630" },
+                new string[] { "ΔPхх, кВт - потери холостого хода", "0,8" },
+                new string[] { "ΔPкз, кВт - потери короткого замыкания", "6,75" },
+                new string[] { "uк, % - напряжение короткого замыкания", "5,5" },
+                new string[] { "Iхх, % - ток холостого хода", "" } };
+            TextBox[] box = new TextBox[rows.Length];
+            for (int i = 0; i < rows.Length; i++) {
+                Label l = Ui.Caption(rows[i][0]);
+                l.SetBounds(16, 76 + i * 34, 330, 26);
+                l.TextAlign = ContentAlignment.MiddleLeft;
+                box[i] = Ui.Text(1);
+                box[i].SetBounds(350, 76 + i * 34, 194, 26);
+                if (rows[i][1].Length > 0) Ui.Cue(box[i], "например: " + rows[i][1]);
+                f.Controls.Add(l); f.Controls.Add(box[i]);
+            }
+            box[0].Text = cur;
+            if (was != null) {
+                box[1].Text = PotScheme.N(was.Unt); box[2].Text = PotScheme.N(was.S); box[3].Text = PotScheme.N(was.DP);
+                if (was.Pk >= 0) box[4].Text = PotScheme.N(was.Pk);
+                if (was.Uk >= 0) box[5].Text = PotScheme.N(was.Uk);
+                if (was.Ixx >= 0) box[6].Text = PotScheme.N(was.Ixx);
+            } else {
+                // мощность и напряжение - из типа: «ТМГ12-630/10» -> 630 кВА, 10 кВ
+                System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(cur, "(\\d+)\\s*/\\s*(\\d+([,.]\\d+)?)");
+                if (m.Success) { box[2].Text = m.Groups[1].Value; box[1].Text = m.Groups[2].Value; }
+                TrafoInfo book = Trafo.Find(cur);
+                if (book != null && !book.Passport && book.From.IndexOf("вместо") < 0) box[3].Text = PotScheme.N(book.DP);
+            }
+            Label res = Ui.Caption("");
+            res.SetBounds(16, 76 + rows.Length * 34 + 4, 528, 70);
+            res.TextAlign = ContentAlignment.TopLeft;
+            f.Controls.Add(res);
+            TrafoInfo made = null;
+            EventHandler calc = delegate {
+                made = null;
+                double u, sn, dp, pk = -1, uk = -1, ixx = -1;
+                if (box[0].Text.Trim().Length == 0 || !PassNum(box[1], out u) || !PassNum(box[2], out sn) || !PassNum(box[3], out dp) || u <= 0 || sn <= 0) {
+                    res.ForeColor = St.Hint;
+                    res.Text = "Нужны тип, Uн, Sн и ΔPхх; для нагрузочных потерь - ΔPкз (Rт), для реактивной составляющей - uк (Xт) и Iхх (ΔQхх).";
+                    return;
+                }
+                if (!PassNum(box[4], out pk)) pk = -1;
+                if (!PassNum(box[5], out uk)) uk = -1;
+                if (!PassNum(box[6], out ixx)) ixx = -1;
+                made = TrafoInfo.FromPassport(box[0].Text.Trim(), u, sn, dp, pk, uk, ixx);
+                res.ForeColor = pk >= 0 ? St.Good : St.Warn;
+                res.Text = "Rт = " + (pk >= 0 ? PotScheme.N(made.R) + " Ом" : "? (нужно ΔPкз)") + ",   Xт = " + (uk >= 0 ? PotScheme.N(made.X) + " Ом" : "? (нужно uк)") +
+                    ",   ΔQхх = " + (ixx >= 0 ? PotScheme.N(made.DQ) + " квар" : "? (нужен Iхх)") +
+                    "\nRт = ΔPкз·Uн²/Sн²·10³;  Xт = uк·Uн²/(100·Sн)·10³;  ΔQхх = Iхх·Sн/100";
+            };
+            foreach (TextBox b in box) b.TextChanged += calc;
+            calc(null, EventArgs.Empty);
+            Button ok = Ui.Button("Сохранить", true);
+            ok.SetBounds(330, 390, 110, 36);
+            Button cancel = Ui.Button("Отмена", false);
+            cancel.SetBounds(450, 390, 94, 36);
+            cancel.DialogResult = DialogResult.Cancel;
+            ok.Click += delegate {
+                if (made == null) { MessageBox.Show(f, "Заполните тип, Uн, Sн и ΔPхх.", f.Text); return; }
+                if (made.Pk < 0 && MessageBox.Show(f, "Нет ΔPкз - Rт будет 0 и нагрузочные потери в трансформаторе не посчитаются. Сохранить так?", f.Text, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+                f.DialogResult = DialogResult.OK;
+            };
+            f.Controls.Add(ok); f.Controls.Add(cancel);
+            f.AcceptButton = ok;
+            f.CancelButton = cancel;
+            St.Dress(f);
+            passDialog = f;
+            DialogResult r = f.ShowDialog(this);
+            passDialog = null;
+            if (r != DialogResult.OK || made == null) return;
+            lists.SaveRow("БС: трансформаторы по паспорту", made.Line());
+            FillLists();
+            SetV("tr_tip", made.Type);
+            TrFor();
+            TrNote();
+            PotNote();
+        }
+    }
+    public Form passDialog;      // для проверки: открытое окно «По паспорту»
 
     // схема учёта -> приборы учёта: прямое включение - ТТ «-», К = 1; через ТТ - К по коэффициентам ТТ (и ТН)
     void UchetFor() {
@@ -1303,7 +1433,7 @@ public class BsForm : Form {
         else if (key == "shema") ShemaNote();
         else if (key == "rezhim") { string d = DOf(V("rezhim")); if (d.Length > 0) SetV("pot_d", d); }
         else if (key == "tg_vid") { foreach (string[] x in TgVidy) if (x[0] == V("tg_vid")) SetV("pot_tg", x[1]); }
-        else if (key == "tr_tip") TrFor();
+        else if (key == "tr_tip") { TrFor(); TrNote(); }
         else if (key == "vid_obekta") ApplyPreset();
         else if (key == "data_akt") {
             // даты справки следуют за датой акта, пока их не меняли отдельно
@@ -1663,6 +1793,7 @@ public class BsForm : Form {
         ObNote();
         Enable();
         PotEnable();
+        TrNote();
         ShowStarts();
         aktWas = V("data_akt");
         ShemaNote();
@@ -1721,6 +1852,7 @@ public class BsForm : Form {
         dirty = false;
         Enable();
         PotEnable();
+        TrNote();
         ShowStarts();
         aktWas = V("data_akt");
         ShemaNote();
@@ -1758,6 +1890,7 @@ public class BsForm : Form {
         aktWas = V("data_akt");
         Enable();
         KabelNote();
+        TrNote();
         PotNote();
         ShemaNote();
         ObNote();

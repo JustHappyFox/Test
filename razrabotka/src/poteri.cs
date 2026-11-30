@@ -5,6 +5,39 @@
 public class TrafoInfo {
     public string Type = "";
     public double Unt, R, X, DP, DQ;        // кВ, Ом, Ом, кВт, квар
+    public string From = "";                // откуда данные (для подсказки): таблица ТКП или паспорт
+    public double S = -1, Pk = -1, Uk = -1, Ixx = -1;   // паспорт: кВА, кВт, %, % (-1 - нет)
+    public bool Passport { get { return S > 0; } }
+
+    // 30.11: трансформатора нет в таблицах Б (новые ТМГ, ТМГ12 и т.п.) - по паспорту (общая формула, POTERI.md):
+    // Rт = ΔPкз·Uн²/Sн²·10³, Xт = uк%·Uн²/(100·Sн)·10³, ΔQхх = Iхх%·Sн/100 (U в кВ, S в кВА)
+    public static TrafoInfo FromPassport(string type, double u, double s, double dp, double pk, double uk, double ixx) {
+        TrafoInfo i = new TrafoInfo();
+        i.Type = type; i.Unt = u; i.S = s; i.DP = dp; i.Pk = pk; i.Uk = uk; i.Ixx = ixx;
+        i.R = s > 0 && pk >= 0 ? Math.Round(pk * u * u / (s * s) * 1000, 3) : 0;
+        i.X = s > 0 && uk >= 0 ? Math.Round(uk * u * u / (100 * s) * 1000, 3) : 0;
+        i.DQ = ixx >= 0 ? Math.Round(ixx * s / 100, 3) : 0;
+        i.From = "по паспорту (свой справочник)";
+        return i;
+    }
+
+    // строка своего справочника: «ТМГ12-630/10; 10; 630; 0,8; 6,75; 5,5; 0,6» (тип; Uн, кВ; Sн, кВА; ΔPхх, кВт; ΔPкз, кВт; uк, %; Iхх, %)
+    public static TrafoInfo Parse(string line) {
+        string[] p = (line ?? "").Split(';');
+        if (p.Length < 6 || p[0].Trim().Length == 0) return null;
+        double[] v = new double[6];
+        for (int k = 1; k <= 6; k++) {
+            v[k - 1] = -1;
+            if (k < p.Length) { double d; if (Trafo.Num(p[k], out d)) v[k - 1] = d; }
+        }
+        if (v[0] <= 0 || v[1] <= 0 || v[2] < 0) return null;
+        return FromPassport(p[0].Trim(), v[0], v[1], v[2], v[3], v[4], v[5]);
+    }
+
+    public string Line() {
+        return Type + "; " + PotScheme.N(Unt) + "; " + PotScheme.N(S) + "; " + PotScheme.N(DP) + "; " + (Pk >= 0 ? PotScheme.N(Pk) : "") + "; " +
+            (Uk >= 0 ? PotScheme.N(Uk) : "") + "; " + (Ixx >= 0 ? PotScheme.N(Ixx) : "");
+    }
 }
 
 public static class Trafo {
@@ -26,15 +59,39 @@ public static class Trafo {
         "ТМ-6300/35 1.6 16.1 9.4 57;ТМ-7500/35 1.81 13.6 24 262;ТД-10000/35 1.25 10.1 29 300;ТД-16000/35 0.48 6.75 21 120;ТД-20000/35 0.41 5.75 39 600;" +
         "ТДН-25000/35 0.27 4.3 29 175;ТД-40000/35 0.15 2.87 39 260;ТД-80000/35 0.07 1.53 65 480";
 
+    // свои трансформаторы по паспорту - раздел справочника [БС: трансформаторы по паспорту] (программа ставит при загрузке)
+    public static List<string> Own = new List<string>();
+
+    public static bool Num(string s, out double d) {
+        return double.TryParse((s ?? "").Trim().Replace(" ", "").Replace(',', '.'), System.Globalization.NumberStyles.Float, Inv, out d);
+    }
+
+    public static string Key(string type) { return (type ?? "").Trim().ToUpperInvariant().Replace(" ", "-").Replace("--", "-"); }
+
+    public static TrafoInfo OwnFind(string type) {
+        string k = Key(type);
+        if (k.Length == 0) return null;
+        for (int i = Own.Count - 1; i >= 0; i--) {
+            TrafoInfo t = TrafoInfo.Parse(Own[i]);
+            if (t != null && Key(t.Type) == k) return t;
+        }
+        return null;
+    }
+
     public static List<string> Types() {
         List<string> r = new List<string>();
+        foreach (string o in Own) { TrafoInfo t = TrafoInfo.Parse(o); if (t != null && !r.Contains(t.Type)) r.Add(t.Type); }
         foreach (string t in new string[] { B2, B1, B3 }) foreach (string row in t.Split(';')) r.Add(row.Split(' ')[0]);
         return r;
     }
 
-    // «ТМ-250/10», «тм 250/10», «ТМГ-250/10» (ТМГ - как ТМ той же мощности, сверить с паспортом) -> данные таблицы Б
+    // сначала свой справочник (паспорт), потом таблицы Б: «ТМ-250/10», «тм 250/10»; «ТМГ-250/10», «ТМГ12-630/10» без паспорта - как ТМ
+    // той же мощности (From - пометка «вместо», в подсказке просьба взять паспорт)
     public static TrafoInfo Find(string type) {
-        string t = (type ?? "").Trim().ToUpperInvariant().Replace(" ", "-").Replace("ТМГ", "ТМ").Replace("ТМЗ", "ТМ");
+        TrafoInfo own = OwnFind(type);
+        if (own != null) return own;
+        string raw = Key(type);
+        string t = System.Text.RegularExpressions.Regex.Replace(raw, "^ТМ[ГЗ]\\d*", "ТМ");
         if (t.Length == 0) return null;
         string[][] tabs = { new string[] { B1, "6" }, new string[] { B2, "10" }, new string[] { B3, "35" } };
         foreach (string[] tab in tabs)
@@ -45,6 +102,8 @@ public static class Trafo {
                 i.Type = p[0];
                 i.Unt = double.Parse(tab[1], Inv);
                 i.R = double.Parse(p[1], Inv); i.X = double.Parse(p[2], Inv); i.DP = double.Parse(p[3], Inv); i.DQ = double.Parse(p[4], Inv);
+                string tab2 = tab[1] == "6" ? "Б.1" : tab[1] == "10" ? "Б.2" : "Б.3";
+                i.From = t == raw ? "ТКП табл. " + tab2 : "ТКП табл. " + tab2 + " для " + p[0] + " (вместо " + type.Trim() + ")";
                 return i;
             }
         return null;
