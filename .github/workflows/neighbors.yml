@@ -1,0 +1,137 @@
+name: Соседи каналов с розыгрышами
+
+# Владелец 30.11: «мы не там ищем — каналов, которые сейчас делают розыгрыши, нет в глобальном поиске».
+# 1) collect: читаем ленты известных каналов с розыгрышами (state/cc_candidates.txt, организаторы из
+#    агрегаторов и итогов) и собираем, на кого они ссылаются (@имена, t.me/…, «Forwarded from», буст-ссылки).
+# 2) check: новые имена проверяем на «Канал запустил розыгрыш» за 7 дней (tools/launch_scan.py).
+# 3) save: найденные — в начало state/cc_candidates.txt (бот открывает их первыми), живые новые имена —
+#    в state/neighbor_usernames.txt (их потом проходит ежедневная веб-проверка launch_scan.yml).
+# Повторный запуск = следующий круг: свежие находки становятся семенами. Аккаунт Telegram не используется.
+on:
+  schedule:
+    - cron: "40 22 * * *"   # 01:40 по Минску, до ежедневной веб-проверки
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Насколько старые посты семян читать, дней"
+        type: string
+        default: "30"
+      pages:
+        description: "Страниц ленты на семя (~20 постов на страницу)"
+        type: string
+        default: "5"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: neighbors
+  cancel-in-progress: false
+
+env:
+  KNOWN: >-
+    state/cc_candidates.txt state/agg_organizers.txt state/results_organizers.txt state/cc_usernames.txt
+    state/gh_usernames.txt state/wayback_usernames.txt state/live_usernames.txt state/neighbor_usernames.txt
+    state/blocked_channels.txt
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -r requirements.txt
+      - name: Собрать упоминания
+        run: |
+          mkdir -p /tmp/out
+          python tools/neighbors.py --seeds state/cc_candidates.txt state/agg_organizers.txt state/results_organizers.txt \
+            --known $KNOWN --days "${{ inputs.days || '30' }}" --pages "${{ inputs.pages || '5' }}" \
+            --shard ${{ matrix.shard }} --shards 5 --out /tmp/out/names_${{ matrix.shard }}.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: names-${{ matrix.shard }}
+          path: /tmp/out/
+
+  check:
+    needs: collect
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: names-*
+          path: /tmp/names
+      - name: Проверить новые имена на «Канал запустил розыгрыш»
+        run: |
+          cat /tmp/names/*/names_*.txt | awk '{n=tolower($1); sub(/^@/,"",n)} n!="" && !seen[n]++ {print "@" n}' > /tmp/all.txt
+          echo "Новых имён всего: $(wc -l < /tmp/all.txt)"
+          mkdir -p /tmp/out
+          python tools/launch_scan.py /tmp/all.txt --days 7 --stop-after 0 --shard ${{ matrix.shard }} --shards 10 \
+            --out /tmp/out/found_${{ matrix.shard }}.txt --live-out /tmp/out/live_${{ matrix.shard }}.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: neighbors-${{ matrix.shard }}
+          path: /tmp/out/
+          if-no-files-found: ignore
+
+  save:
+    needs: check
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: neighbors-*
+          path: /tmp/res
+      - name: Добавить найденное в списки
+        run: |
+          cat /tmp/res/*/found_*.txt 2>/dev/null | sort -u > /tmp/found.txt || true
+          cat /tmp/res/*/live_*.txt 2>/dev/null | sort -u > /tmp/live.txt || true
+          echo "Новых каналов с «запуском»: $(wc -l < /tmp/found.txt)"; cat /tmp/found.txt
+          echo "Новых живых каналов: $(wc -l < /tmp/live.txt)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3 4 5; do
+            git fetch -q origin main && git reset -q --hard origin/main
+            python3 - <<'EOF'
+          from pathlib import Path
+          cand = Path("state/cc_candidates.txt")
+          lines = cand.read_text(encoding="utf-8").splitlines() if cand.is_file() else []
+          have = {ln.split("#", 1)[0].strip().lstrip("@").lower() for ln in lines if ln.strip()}
+          new = [ln for ln in Path("/tmp/found.txt").read_text(encoding="utf-8").splitlines()
+                 if ln.strip() and ln.split("#", 1)[0].strip().lstrip("@").lower() not in have]
+          cand.write_text("".join(x + "\n" for x in new + lines), encoding="utf-8")
+          print(f"В большой список добавлено: {len(new)}")
+          nb = Path("state/neighbor_usernames.txt")
+          old = nb.read_text(encoding="utf-8").splitlines() if nb.is_file() else []
+          seen = {x.strip().lstrip("@").lower() for x in old if x.strip()}
+          add = [x for x in Path("/tmp/live.txt").read_text(encoding="utf-8").splitlines()
+                 if x.strip() and x.strip().lstrip("@").lower() not in seen]
+          nb.write_text("".join(x + "\n" for x in old + add), encoding="utf-8")
+          print(f"В список соседей добавлено живых: {len(add)}, всего {len(old) + len(add)}")
+          EOF
+            git add state/cc_candidates.txt state/neighbor_usernames.txt
+            if git diff --cached --quiet; then echo "Без изменений"; exit 0; fi
+            git commit -qm "Neighbors: $(wc -l < /tmp/found.txt) new channels with a giveaway launch"
+            git push -q origin HEAD:main && exit 0
+            sleep $((attempt * 5))
+          done
+          exit 1

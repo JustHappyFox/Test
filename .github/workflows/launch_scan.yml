@@ -58,7 +58,7 @@ jobs:
           if [ -z "$SRC" ] || [ "$SRC" = all ]; then
             # все паблики: свежие источники организаторов первыми, без повторов
             cat state/agg_organizers.txt state/results_organizers.txt state/cc_usernames.txt \
-                state/gh_usernames.txt state/wayback_usernames.txt 2>/dev/null \
+                state/gh_usernames.txt state/wayback_usernames.txt state/neighbor_usernames.txt 2>/dev/null \
               | awk '{n=tolower($1); sub(/^@/,"",n)} n!="" && !seen[n]++' > /tmp/names.txt
             SRC=/tmp/names.txt
             FULL=1
