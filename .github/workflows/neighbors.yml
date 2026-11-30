@@ -20,6 +20,10 @@ on:
         description: "Страниц ленты на семя (~20 постов на страницу)"
         type: string
         default: "5"
+      extra_seeds:
+        description: "Доп. семена (файл), напр. state/neighbor_usernames.txt — соседи соседей"
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -51,7 +55,7 @@ jobs:
       - name: Собрать упоминания
         run: |
           mkdir -p /tmp/out
-          python tools/neighbors.py --seeds state/cc_candidates.txt state/agg_organizers.txt state/results_organizers.txt \
+          python tools/neighbors.py --seeds state/cc_candidates.txt state/agg_organizers.txt state/results_organizers.txt ${{ inputs.extra_seeds }} \
             --known $KNOWN --days "${{ inputs.days || '30' }}" --pages "${{ inputs.pages || '5' }}" \
             --shard ${{ matrix.shard }} --shards 5 --out /tmp/out/names_${{ matrix.shard }}.txt
       - uses: actions/upload-artifact@v4
