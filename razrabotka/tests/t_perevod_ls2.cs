@@ -41,6 +41,7 @@ public static class T {
                 UdalenieForm u = (UdalenieForm)F(m, "udal");
                 RowList potr = (RowList)F(u, "potr");
                 Eq("справка в РГ: лицевые потребителей", potr.Cell(0, 0) + " / " + potr.Cell(1, 0), "099000001 / 099000028");
+                Console.WriteLine("   надпись: " + ((Label)F(u, "headSub")).Text);
                 u.GoBack();
             } else if (step == 9) {
                 Console.WriteLine("--- новый поиск: второй лицевой не остаётся от прошлого");

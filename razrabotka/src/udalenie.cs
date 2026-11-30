@@ -416,6 +416,16 @@ public class UdalenieForm : Form {
             RefreshState();
             return;
         }
+        // 30.11: «карточка 26, а прога штампует 36» - откуда договор и карточка (дата базы юр лиц); старая - красным
+        DateTime bw;
+        if (jur != null && DateTime.TryParseExact(Get(jur, "base_when"), "dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out bw) &&
+            (DateTime.Now - bw).TotalDays > 3) {
+            headSub.ForeColor = St.Bad;
+            headSub.Text = "Договор/карточка " + V("kp") + "/" + V("nab") + " - из базы юр лиц от " + bw.ToString("dd.MM.yyyy") +
+                " (СТАРАЯ!) - сверьте с выгрузкой FTU; обновить: меню программ «Настройки…»";
+            RefreshState();
+            return;
+        }
         headSub.Text = (jur != null ? "Заполнено из перевода из юр в физ" : found != null ? "Заполнено из справки, юр лицо - из юр базы (" + found + ")" : "Заполнено из справки") +
             " - проверьте показания и наименование юр лица";
         RefreshState();
@@ -612,8 +622,35 @@ public class UdalenieForm : Form {
     }
 
     void Fill(string output) {
-        DocxTemplate.Fill(templateFile, output, Compose());
+        string tpl = Upgraded();
+        try { DocxTemplate.Fill(tpl, output, Compose()); }
+        finally { if (tpl != templateFile) try { File.Delete(tpl); } catch { } }
         if (V("dve") == "1") DocxTemplate.TwoCopies(output);
+    }
+
+    // 30.11: шаблон старый (не заменился при обновлении): «с собственником заключен договор ... №«ЛС»», «следующий ПУ»,
+    // «Расположенный по адресу: «АДРЕС»», строка «Начальник ОПСУ» - исправить на лету (и сам файл, если получится)
+    string Upgraded() {
+        try {
+            List<ZipEntry> entries = Zip.Read(templateFile);
+            bool changed = false;
+            foreach (ZipEntry e in entries) {
+                if (e.Name != "word/document.xml") continue;
+                string x = Encoding.UTF8.GetString(e.GetData()), was = x;
+                x = x.Replace("(с собственником заключен договор на оказание услуги электроснабжения №«ЛС»)", "(«ДОГОВОРЫЛС»)");
+                x = x.Replace("прошу исключить из расчетов следующий ПУ:", "прошу исключить из расчетов «СЛЕДПУ»:");
+                x = x.Replace("Расположенный по адресу: «АДРЕС»", "«АДРЕСА»");
+                x = Regex.Replace(x, "<w:p[ >](?:(?!</w:p>).)*?«ОПСУ»(?:(?!</w:p>).)*</w:p>", "", RegexOptions.Singleline);
+                if (x == was) continue;
+                e.SetData(Encoding.UTF8.GetBytes(x));
+                changed = true;
+            }
+            if (!changed) return templateFile;
+            try { Zip.Write(templateFile, entries); return templateFile; } catch { }
+            string tmp = Path.Combine(Path.GetTempPath(), "udalenie-" + Guid.NewGuid().ToString("N") + ".docx");
+            Zip.Write(tmp, entries);
+            return tmp;
+        } catch { return templateFile; }
     }
 
     public string Preview() {
