@@ -21276,7 +21276,9 @@ public class SpravkaForm : Form {
             for (int i = 1; i <= meters.Count; i++) {
                 string p = "pu" + i + "_";
                 MeterBlock mb = meters[i - 1];
-                SetV(p + "ls", ls.Length > 0 ? BaseLink.Nab(ls) : "");
+                // 30.11: из перевода у второго счётчика свой лицевой (ls_pu2; пусто - вписать в справке)
+                string li = i == 2 && d.ContainsKey("ls_pu2") ? Get(d, "ls_pu2") : ls;
+                SetV(p + "ls", li.Length > 0 ? BaseLink.Nab(li) : "");
                 SetV(p + "fio", Get(d, "fio"));
                 SetV(p + "tel", Get(d, "telefon"));
                 SetV(p + "np_tip", Get(d, "np_tip"));
@@ -26527,7 +26529,7 @@ public class JurPick : Form {
     readonly System.Threading.Thread baseThread;
     readonly Combo npTip = new Combo(true, false), ulTip = new Combo(true, false);
     readonly TextBox npBox = Ui.Text(1), ulBox = Ui.Text(1), domBox = Ui.Text(1), korBox = Ui.Text(1), kvBox = Ui.Text(1), kpBox = Ui.Text(1);
-    readonly TextBox prefixBox = Ui.Text(1), lsBox = Ui.Text(1);
+    readonly TextBox prefixBox = Ui.Text(1), lsBox = Ui.Text(1), ls2Box = Ui.Text(1);   // ls2Box - 30.11: лицевой второго счётчика (свой)
     readonly Label status = new Label(), lsNote = new Label(), what = new Label(), nearCap, abCap, ptCap;
     readonly ListView abons = new ListView(), points = new ListView(), near = new ListView();
     readonly Button find = Ui.Button("Найти", true), create = Ui.Button("Создать договор по этим данным", true), createSpr = Ui.Button("Создать справку", false), createUd = Ui.Button("Справка на удаление", false);
@@ -26653,12 +26655,16 @@ public class JurPick : Form {
             }
         };
 
-        Label lsCap = Ui.Caption("Лицевой счёт: приписка и 9 цифр (можно поправить)");
+        Label lsCap = Ui.Caption("Лицевой: приписка, 9 цифр  |  справа - лицевой ПУ 2");
         prefixBox.Text = memory.Get("ЛицевойПриписка", "5002");
         prefixBox.TextChanged += delegate { ShowChoice(); };
         foreach (Control t in new Control[] { npTip, npBox, ulTip, ulBox, domBox, korBox, kvBox }) t.TextChanged += delegate { ShowChoice(); };
         prefixBox.HandleCreated += delegate { Ui.Cue(prefixBox, "5002"); };
         lsBox.HandleCreated += delegate { Ui.Cue(lsBox, "045671234"); };
+        // 30.11: «счётчика два, лицевых два» - у второго счётчика (отопление) свой лицевой: вписать, уйдёт в справку и справку в РГ
+        ls2Box.HandleCreated += delegate { Ui.Cue(ls2Box, "лицевой ПУ 2"); };
+        ls2Box.TextChanged += delegate { ShowChoice(); };
+        ls2Box.Visible = false;
         lsBox.TextChanged += delegate {
             if (filling) return;
             if (!fromNear) lsAbout = "исправлен вручную";
@@ -26674,7 +26680,7 @@ public class JurPick : Form {
         createUd.Click += delegate { CreateUdalenie(); };
 
         body.Controls.AddRange(new Control[] { npTipCap, npTip, npCap, npBox, ulTipCap, ulTip, ulCap, ulBox, domCap, domBox, korCap, korBox, kvCap, kvBox,
-            kpCap, kpBox, find, status, abCap, abons, ptCap, points, nearCap, near, lsCap, prefixBox, lsBox, lsNote, what, create, createSpr, createUd });
+            kpCap, kpBox, find, status, abCap, abons, ptCap, points, nearCap, near, lsCap, prefixBox, lsBox, ls2Box, lsNote, what, create, createSpr, createUd });
         body.Resize += delegate {
             // маленький экран (нетбук): поля уже, строки ниже
             bool c = St.Compact;
@@ -26706,7 +26712,8 @@ public class JurPick : Form {
             lsCap.SetBounds(rx, y, rw, 18);
             prefixBox.SetBounds(rx, y + 20, 64, 26);
             lsBox.SetBounds(rx + 72, y + 20, 130, 26);
-            lsNote.SetBounds(rx + 214, y + 18, rw - 214, c ? 34 : 50);
+            ls2Box.SetBounds(rx + 210, y + 20, 130, 26);
+            lsNote.SetBounds(rx + 350, y + 18, rw - 350, c ? 34 : 50);
             what.SetBounds(rx, y + (c ? 52 : 72), rw, c ? 44 : 62);
             // кнопки (договор, справка, удаление): на маленьком экране - уже, текст короче
             int bh = c ? 38 : 42, cw = c ? 210 : 330, sw = c ? 160 : 170, uw = c ? 180 : 190;
@@ -26741,7 +26748,8 @@ public class JurPick : Form {
         points.SetBounds(x, y2 + 20, lw, Math.Max(40, by - 6 - y2 - 20));
         lsCap.SetBounds(rx, y2, rw, 18);
         prefixBox.SetBounds(rx, y2 + 20, 64, 26);
-        lsBox.SetBounds(rx + 72, y2 + 20, rw - 72, 26);
+        lsBox.SetBounds(rx + 72, y2 + 20, (rw - 72) / 2 - 4, 26);
+        ls2Box.SetBounds(lsBox.Right + 8, y2 + 20, rw - (lsBox.Right + 8 - rx), 26);
         lsNote.SetBounds(rx, y2 + 50, rw, Math.Max(18, by - 6 - y2 - 50));
         int cw = 200, sw = 150, uw = 170;
         create.Text = "Создать договор";
@@ -27019,7 +27027,16 @@ public class JurPick : Form {
         lines.Add("В договор: адрес " + (AddressText().Length > 0 ? AddressText() : "-"));
         if (ch.Count == 0) lines.Add("счётчик: не выбран" + (shown.Count > 0 ? " - щёлкните строку точки учёта" : ""));
         for (int i = 0; i < ch.Count; i++) lines.Add("счётчик " + (i + 1) + ": " + MeterText(ch[i]));
-        lines.Add("лицевой: " + (ls.Length == 9 ? FlatLs.Digits(prefixBox.Text) + ls + (lsOk ? "" : " (проверьте!)") : "не указан"));
+        lines.Add("лицевой" + (ch.Count == 2 ? " ПУ 1" : "") + ": " + (ls.Length == 9 ? FlatLs.Digits(prefixBox.Text) + ls + (lsOk ? "" : " (проверьте!)") : "не указан"));
+        ls2Box.Visible = ch.Count == 2;
+        if (ch.Count == 2) {
+            string l2 = FlatLs.Digits(ls2Box.Text);
+            lines[lines.Count - 1] += "; ПУ 2: " + (l2.Length == 9 ? FlatLs.Digits(prefixBox.Text) + l2 : l2.Length > 0 ? l2 + " (не 9 цифр!)" : "впишите справа (свой лицевой)");
+        }
+        // строка лицевого - сразу под адресом (внизу окна она обрезалась)
+        string lsLine = lines[lines.Count - 1];
+        lines.RemoveAt(lines.Count - 1);
+        lines.Insert(1, lsLine);
         what.Text = string.Join("\n", lines.ToArray());
         what.ForeColor = ch.Count > 0 && ls.Length == 9 && lsOk ? St.Caption : Warn;
         create.Enabled = AddressText().Length > 0 || ch.Count > 0;
@@ -27057,6 +27074,8 @@ public class JurPick : Form {
         }
         string ls = FlatLs.Digits(lsBox.Text);
         if (ls.Length == 9) v.Add(new string[] { "ls", FlatLs.Digits(prefixBox.Text) + ls });
+        // 30.11: лицевой второго счётчика (для справки; договор его не берёт - ключа «ls_pu2» в договоре нет)
+        if (ch.Count == 2) { string l2 = FlatLs.Digits(ls2Box.Text); v.Add(new string[] { "ls_pu2", l2.Length == 9 ? FlatLs.Digits(prefixBox.Text) + l2 : l2 }); }
         return v;
     }
 
@@ -27101,6 +27120,7 @@ public class JurPick : Form {
         d["adres"] = AddressText();
         string ls = FlatLs.Digits(lsBox.Text);
         d["ls"] = ls.Length == 9 ? ls : "";
+        if (ch.Count == 2) { string l2 = FlatLs.Digits(ls2Box.Text); d["ls2"] = l2.Length == 9 ? l2 : ""; }
         List<string> lines = new List<string>();
         foreach (JurPoint p in ch) lines.Add(JurBase.Normalize(p.Type) + "|" + p.Serial + "|" + p.Poverka + "|" + p.Best);
         d["pu"] = string.Join("\n", lines.ToArray());
@@ -27147,6 +27167,7 @@ public class JurPick : Form {
         npTip.Text = npTipText; npBox.Text = np; ulTip.Text = ulTipText; ulBox.Text = ul; domBox.Text = dom;
     }
     public void SetLs(string ls) { lsBox.Text = ls; }
+    public void SetLs2(string ls) { ls2Box.Text = ls; }
     public void SetPrefix(string p) { prefixBox.Text = p; }
     public void PickPoint(int i, bool add) {
         if (!add) foreach (ListViewItem it in points.Items) it.Selected = false;
@@ -31368,7 +31389,7 @@ public class UdalenieForm : Form {
                     // 30.11: счётчиков из перевода несколько - потребитель на каждый (адрес как у первого, лицевой второго - вписать)
                     List<string> rows = new List<string>();
                     rows.Add(Get(jur, "ls") + "|" + Get(jur, "adres").Replace("|", "/"));
-                    for (int i = 1; i < pu.Count; i++) rows.Add("|" + Get(jur, "adres").Replace("|", "/"));
+                    for (int i = 1; i < pu.Count; i++) rows.Add((i == 1 ? Get(jur, "ls2") : "") + "|" + Get(jur, "adres").Replace("|", "/"));
                     SetV("potr", string.Join("\n", rows.ToArray()));
                 }
             }

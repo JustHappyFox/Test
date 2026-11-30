@@ -397,7 +397,7 @@ public class UdalenieForm : Form {
                     // 30.11: счётчиков из перевода несколько - потребитель на каждый (адрес как у первого, лицевой второго - вписать)
                     List<string> rows = new List<string>();
                     rows.Add(Get(jur, "ls") + "|" + Get(jur, "adres").Replace("|", "/"));
-                    for (int i = 1; i < pu.Count; i++) rows.Add("|" + Get(jur, "adres").Replace("|", "/"));
+                    for (int i = 1; i < pu.Count; i++) rows.Add((i == 1 ? Get(jur, "ls2") : "") + "|" + Get(jur, "adres").Replace("|", "/"));
                     SetV("potr", string.Join("\n", rows.ToArray()));
                 }
             }
