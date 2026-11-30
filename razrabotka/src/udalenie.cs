@@ -17,7 +17,7 @@ public class UdalenieForm : Form {
     public Form Back;
     bool loading, dirty;
     string savedName;
-    static readonly string[] Needed = { "kp", "nab", "dog_name", "ls", "adres", "pu", "inzh", "nach", "opsu" };
+    static readonly string[] Needed = { "kp", "nab", "dog_name", "ls", "adres", "pu", "inzh", "nach" };
 
     public bool Unsaved { get { return dirty; } }
     public static string Folder(string here) { return Path.Combine(here, "Справки на удаление"); }
@@ -149,7 +149,7 @@ public class UdalenieForm : Form {
         pu.Resized += delegate { LayoutCards(); };
         c.Grid.Row(F(null, pu, 0));
 
-        c = new Card("Подписи и даты", "инженер, начальник ГРП, начальник ОПСУ, дата; два экземпляра на листе - как справка", 4);
+        c = new Card("Подписи и даты", "инженер, начальник (должность - ГРП или ОПСУ), дата; два экземпляра на листе - как справка", 4);
         cards.Add(c);
         DateBox date = new DateBox();
         Reg("data", date);
@@ -160,8 +160,8 @@ public class UdalenieForm : Form {
         two.BackColor = Color.Transparent;
         Reg("dve", two);
         c.Grid.Row(F("Инженер", C("inzh", null), 18), F("Дата", date, 14), F("Должность начальника", C("nach_dolzh", null), 16), F("Начальник", C("nach", null), 18));
-        // 24.11: подписывает и начальник ОПСУ (строка под начальником ГРП)
-        c.Grid.Row(F("Начальник ОПСУ", C("opsu", null), 20), F(null, two, 0));
+        // 30.11: «нахуя мне в справке в РГ два начальника» - один начальник, должность на выбор (отдельное поле ОПСУ от 24.11 убрано)
+        c.Grid.Row(F(null, two, 0));
     }
 
     void FillLists() {
@@ -176,7 +176,6 @@ public class UdalenieForm : Form {
             foreach (string[] s in lists.Signers()) n.Add(s[0]);
             Items("nach", n);
             Items("nach_dolzh", lists.Get("Должность начальника"));
-            Items("opsu", n);
             pu.SetItems(0, Types());
         } finally { loading = was; }
     }
@@ -344,7 +343,6 @@ public class UdalenieForm : Form {
             List<string> names = new List<string>();
             foreach (string[] sg in lists.Signers()) names.Add(sg[0]);
             SetV("nach", memory.Get("УдалениеНачальник", memory.Get("СправкаНачальник", First(names))));
-            SetV("opsu", memory.Get("УдалениеНачальникОПСУ", ""));
             SetV("nach_dolzh", memory.Get("УдалениеДолжностьНачальника", First(lists.Get("Должность начальника"))));
             savedName = null;
         } finally { loading = false; }
@@ -547,7 +545,6 @@ public class UdalenieForm : Form {
         v["ПУ"] = PuText();
         v["ИНЖЕНЕР"] = V("inzh");
         v["НАЧАЛЬНИК"] = V("nach");
-        v["ОПСУ"] = V("opsu");
         v["НАЧДОЛЖН"] = V("nach_dolzh").Length > 0 ? V("nach_dolzh") : "Начальник ГРП";
         v["ДАТА"] = V("data");
         v["ГОД"] = ((DateBox)inp["data"]).Value.Year.ToString();
@@ -573,7 +570,6 @@ public class UdalenieForm : Form {
             case "pu": return "прибор учёта";
             case "inzh": return "инженер";
             case "nach": return "начальник";
-            case "opsu": return "начальник ОПСУ";
             default: return k;
         }
     }
@@ -671,7 +667,6 @@ public class UdalenieForm : Form {
         memory.Values["УдалениеДвеКопии"] = V("dve");
         memory.Values["УдалениеИнженер"] = V("inzh");
         memory.Values["УдалениеНачальник"] = V("nach");
-        memory.Values["УдалениеНачальникОПСУ"] = V("opsu");
         memory.Values["УдалениеДолжностьНачальника"] = V("nach_dolzh");
         memory.Save();
         savedName = name;
