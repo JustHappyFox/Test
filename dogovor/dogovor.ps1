@@ -17448,6 +17448,8 @@ public class DogovorForm : Form {
         g.Row(Cell.G(parts, 2));
         foreach (Cell x in parts.Cells()) cardOfLater.Add(x.Ctl);
         g.Row(F("Тип счётчика в договоре (собирается сам, можно поправить)", T(p + "tip", 1, null), 2));
+        // 30.11: у второго счётчика (отопление) бывает свой лицевой - для справки; пусто - лицевой договора
+        if (i == 2) g.Row(F("Свой лицевой счётчика 2 (для справки; пусто - как у договора)", T("ls_pu2", 1, "9 цифр"), 2));
         Label mn = meterNotes[i - 1];
         int mi = i;
         mn.Click += delegate { if (photoMeter[mi - 1] != null) { PutMeter(mi, true); MeterNote(mi); } };
@@ -21276,8 +21278,8 @@ public class SpravkaForm : Form {
             for (int i = 1; i <= meters.Count; i++) {
                 string p = "pu" + i + "_";
                 MeterBlock mb = meters[i - 1];
-                // 30.11: из перевода у второго счётчика свой лицевой (ls_pu2; пусто - вписать в справке)
-                string li = i == 2 && d.ContainsKey("ls_pu2") ? Get(d, "ls_pu2") : ls;
+                // 30.11: у второго счётчика свой лицевой (ls_pu2 - из перевода или поля договора); нет - общий лицевой договора
+                string li = i == 2 && Get(d, "ls_pu2").Length > 0 ? Get(d, "ls_pu2") : ls;
                 SetV(p + "ls", li.Length > 0 ? BaseLink.Nab(li) : "");
                 SetV(p + "fio", Get(d, "fio"));
                 SetV(p + "tel", Get(d, "telefon"));
@@ -26666,6 +26668,7 @@ public class JurPick : Form {
         ls2Box.TextChanged += delegate { ShowChoice(); };
         ls2Box.Visible = false;
         lsBox.TextChanged += delegate {
+            SyncLs2(false);
             if (filling) return;
             if (!fromNear) lsAbout = "исправлен вручную";
             CheckLs();
@@ -26836,6 +26839,7 @@ public class JurPick : Form {
             + (kv.Length > 0 ? ", кв." + kv : "");
         int my = ++seq;
         find.Enabled = false;
+        ls2Box.Text = "";           // 30.11: новый поиск - второй лицевой заново (книга - от первого)
         Status("Ищу «" + where + "» в базе юр лиц и соседей в базе физ лиц...", St.Hint);
         CheckRule r = rule;
         System.Threading.Thread th = new System.Threading.Thread(delegate() {
@@ -26931,11 +26935,20 @@ public class JurPick : Form {
             nearCap.Text = "Лицевые соседей (база физ лиц)" + (ls.Where.Length > 0 ? ": " + ls.Where : "");
             foreach (Neighbour n in ls.Near) near.Items.Add(new ListViewItem(new string[] { n.Dom, n.Kv, n.Ls }));
             lsBox.Text = ls.Ls;
+            SyncLs2(true);
         } finally { filling = false; ShowChoice(); }
         lsAbout = ls.Note;
         lsNote.Text = ls.Note;
         lsNote.ForeColor = ls.Ok ? St.Good : Warn;
         if (ls.Ls.Length > 0) CheckLs();
+    }
+
+    // 30.11: второй лицевой - первые 5 цифр (книга) как у первого; вписанный дальше книги не трогается
+    void SyncLs2(bool force) {
+        string l1 = FlatLs.Digits(lsBox.Text), l2 = FlatLs.Digits(ls2Box.Text);
+        if (!force && l2.Length > 5) return;
+        string want = l1.Length >= 5 ? l1.Substring(0, 5) : "";
+        if (ls2Box.Text != want) ls2Box.Text = want;
     }
 
     // лицевой предложен или поправлен: контрольная цифра и копия - в фоне
@@ -27031,7 +27044,7 @@ public class JurPick : Form {
         ls2Box.Visible = ch.Count == 2;
         if (ch.Count == 2) {
             string l2 = FlatLs.Digits(ls2Box.Text);
-            lines[lines.Count - 1] += "; ПУ 2: " + (l2.Length == 9 ? FlatLs.Digits(prefixBox.Text) + l2 : l2.Length > 0 ? l2 + " (не 9 цифр!)" : "впишите справа (свой лицевой)");
+            lines[lines.Count - 1] += "; ПУ 2: " + (l2.Length == 9 ? FlatLs.Digits(prefixBox.Text) + l2 : l2.Length == 5 ? l2 + "... - допишите справа" : l2.Length > 0 ? l2 + " (не 9 цифр!)" : "впишите справа (свой лицевой)");
         }
         // строка лицевого - сразу под адресом (внизу окна она обрезалась)
         string lsLine = lines[lines.Count - 1];
@@ -27074,8 +27087,8 @@ public class JurPick : Form {
         }
         string ls = FlatLs.Digits(lsBox.Text);
         if (ls.Length == 9) v.Add(new string[] { "ls", FlatLs.Digits(prefixBox.Text) + ls });
-        // 30.11: лицевой второго счётчика (для справки; договор его не берёт - ключа «ls_pu2» в договоре нет)
-        if (ch.Count == 2) { string l2 = FlatLs.Digits(ls2Box.Text); v.Add(new string[] { "ls_pu2", l2.Length == 9 ? FlatLs.Digits(prefixBox.Text) + l2 : l2 }); }
+        // 30.11: свой лицевой второго счётчика (9 цифр; в договоре - поле у счётчика 2, оттуда - в справку)
+        if (ch.Count == 2) { string l2 = FlatLs.Digits(ls2Box.Text); if (l2.Length > 0) v.Add(new string[] { "ls_pu2", l2 }); }
         return v;
     }
 

@@ -24,8 +24,9 @@ public static class T {
             if (step == 1) m.OpenJur();
             else if (step == 3) { p.NoQuestions = true; p.SetAddress("п.", "Макетино", "ул.", "Полевая", "34"); p.SetQuery("", "12"); p.Search(); }
             else if (step == 5) {
-                TextBox l2 = (TextBox)F(p, "ls2Box");
+                TextBox l2 = (TextBox)F(p, "ls2Box"), l1 = (TextBox)F(p, "lsBox");
                 Eq("поле «лицевой ПУ 2» видно (два счётчика)", l2.Visible.ToString(), "True");
+                Eq("ПУ 2 после поиска - книга как у первого (5 цифр)", l2.Text, l1.Text.Length >= 5 ? l1.Text.Substring(0, 5) : "?");
                 p.SetLs("099000001");
                 p.SetLs2("099000028");
                 Console.WriteLine("   " + ((Label)F(p, "what")).Text.Replace("\n", " / "));
@@ -40,6 +41,26 @@ public static class T {
                 UdalenieForm u = (UdalenieForm)F(m, "udal");
                 RowList potr = (RowList)F(u, "potr");
                 Eq("справка в РГ: лицевые потребителей", potr.Cell(0, 0) + " / " + potr.Cell(1, 0), "099000001 / 099000028");
+                u.GoBack();
+            } else if (step == 9) {
+                Console.WriteLine("--- новый поиск: второй лицевой не остаётся от прошлого");
+                p.SetLs2("099000099");
+                p.SetQuery("", "8"); p.Search();
+            } else if (step == 11) {
+                TextBox l2 = (TextBox)F(p, "ls2Box"), l1 = (TextBox)F(p, "lsBox");
+                Eq("ПУ 2 после нового поиска", l2.Text, l1.Text.Length >= 5 ? l1.Text.Substring(0, 5) : "");
+                Console.WriteLine("   лицевой ПУ 1: " + l1.Text + ", ПУ 2: " + l2.Text);
+                p.SetLs("099000008"); p.SetLs2("099000035");
+                p.Create();
+            } else if (step == 13) {
+                Console.WriteLine("--- через договор: перевод -> договор -> справка");
+                DogovorForm dg = m.Dogovor;
+                Eq("договор: свой лицевой счётчика 2", dg.V("ls_pu2"), "099000035");
+                dg.MakeSpravka();
+            } else if (step == 14) {
+                SpravkaForm s = (SpravkaForm)F(m, "spr");
+                MethodInfo v = s.GetType().GetMethod("V", BF);
+                Eq("справка из договора: лицевые ПУ 1 / ПУ 2", v.Invoke(s, new object[] { "pu1_ls" }) + " / " + v.Invoke(s, new object[] { "pu2_ls" }), "099000008 / 099000035");
                 Console.WriteLine(bad == 0 ? "ВСЁ ОК" : "ОШИБОК: " + bad);
                 t.Stop(); Environment.Exit(0);
             }
