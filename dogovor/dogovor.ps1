@@ -30982,7 +30982,8 @@ public class UdalenieForm : Form {
     readonly Panel content = new Panel();
     readonly Label head = new Label(), headSub = new Label(), status = new Label();
     readonly ToolTip tip = new ToolTip();
-    RowList pu;
+    RowList pu, potr;           // potr - 30.11: потребители (лицевой, адрес) - строка на каждого, «+» - ещё
+    int puWas;                  // сколько строк ПУ было - при «+» в ПУ добавляется строка потребителя
     public StartMenu Home;
     public Form Back;
     bool loading, dirty;
@@ -31057,6 +31058,9 @@ public class UdalenieForm : Form {
 
     public string V(string key) {
         if (key == "pu") return pu.Value;
+        if (key == "potr") return potr.Value;
+        if (key == "ls") { List<string> l = Lss(); return string.Join(", ", l.ToArray()); }
+        if (key == "adres") return potr.Cell(0, 1);
         Control c;
         if (!inp.TryGetValue(key, out c)) return "";
         if (c is DateBox) return ((DateBox)c).Text2;
@@ -31066,7 +31070,10 @@ public class UdalenieForm : Form {
 
     public void SetV(string key, string v) {
         v = v ?? "";
-        if (key == "pu") { pu.Value = v; return; }
+        if (key == "pu") { pu.Value = v; puWas = pu.Count; return; }
+        if (key == "potr") { potr.Value = v; return; }
+        if (key == "ls") { potr.SetCell(0, 0, v); return; }
+        if (key == "adres") { potr.SetCell(0, 1, v); return; }
         Control c;
         if (!inp.TryGetValue(key, out c)) return;
         if (c is CheckBox) ((CheckBox)c).Checked = v == "1";
@@ -31085,16 +31092,31 @@ public class UdalenieForm : Form {
         c.Grid.Row(F("Договор №", T("kp", "11118"), 10), F("Карточка №", T("nab", "52"), 8), F("Наименование юр лица", C("dog_name", "ООО «...»"), 0));
         c.Grid.Row(F("Объект", C("obekt", "Нераспроданные квартиры"), 0), F("В связи с продажей", C("vid", "квартиры"), 16));
 
-        c = new Card("Потребитель", "новый договор с собственником и адрес", 4);
+        c = new Card("Потребитель", "новый договор с собственником и адрес; счётчиков несколько - строка на каждого потребителя, «+» - ещё", 4);
         cards.Add(c);
-        c.Grid.Row(F("Лицевой нового договора (9 цифр)", T("ls", "052950737"), 16), F("Расположенный по адресу", T("adres", "д. ..., ул. ..., д. ..., кв. ..."), 0));
+        // 30.11: «где второй потребитель, второй лицевой» - потребителей может быть несколько (у каждого свой счётчик)
+        potr = new RowList(new string[] { "Лицевой нового договора (9 цифр)", "Расположенный по адресу" }, new int[] { 24, 0 },
+            new bool[] { false, false }, null);
+        potr.Name = "potr";
+        potr.Changed += delegate { if (loading) return; dirty = true; RefreshState(); };
+        potr.Resized += delegate { LayoutCards(); };
+        c.Grid.Row(F(null, potr, 0));
 
         c = new Card("Приборы учёта", "данные ПУ на момент продажи; строка на счётчик, «+» - ещё", 4);
         cards.Add(c);
         pu = new RowList(new string[] { "Тип счётчика", "№ счётчика", "Поверка (г.п.)", "Показания" }, new int[] { 0, 14, 10, 14 },
             new bool[] { true, false, false, false }, null);
         pu.Name = "pu";
-        pu.Changed += delegate { if (loading) return; dirty = true; RefreshState(); };
+        pu.Changed += delegate {
+            if (loading) return;
+            // «+» в приборах учёта - и строка потребителя (адрес - как у первого, лицевой - вписать); убрать лишнего - «×»
+            if (pu.Count > puWas && potr.Count < pu.Count) {
+                string a = potr.Cell(0, 1), was = potr.Value;
+                potr.Value = was + "\n|" + a.Replace("|", "/");
+            }
+            puWas = pu.Count;
+            dirty = true; RefreshState();
+        };
         pu.Resized += delegate { LayoutCards(); };
         c.Grid.Row(F(null, pu, 0));
 
@@ -31282,6 +31304,8 @@ public class UdalenieForm : Form {
         try {
             foreach (KeyValuePair<string, Control> kv in inp) if (!(kv.Value is DateBox)) SetV(kv.Key, "");
             pu.Value = "";
+            puWas = 1;
+            potr.Value = "";
             ((DateBox)inp["data"]).Value = DateTime.Today;
             SetV("obekt", First(lists.Get("Удаление: объект")));
             SetV("vid", First(lists.Get("Удаление: в связи с продажей")));
@@ -31318,11 +31342,16 @@ public class UdalenieForm : Form {
             if (spravka != null) {
                 int n;
                 if (!int.TryParse(Get(spravka, "pu_n"), out n)) n = 1;
-                // 27.11: лицевые всех приборов учёта справки - через запятую (одинаковые - один раз)
-                List<string> lss = new List<string>();
-                for (int i = 1; i <= n; i++) { string l = BaseLink.Nab(Get(spravka, "pu" + i + "_ls")); if (l.Length > 0 && !lss.Contains(l)) lss.Add(l); }
-                SetV("ls", string.Join(", ", lss.ToArray()));
-                SetV("adres", Get(spravka, "pu1_adres"));
+                // 30.11: потребитель на каждый ПУ справки (лицевой, адрес); одинаковые - одной строкой
+                List<string> rows = new List<string>();
+                string a1 = Get(spravka, "pu1_adres");
+                for (int i = 1; i <= n; i++) {
+                    string l = BaseLink.Nab(Get(spravka, "pu" + i + "_ls")), a = Get(spravka, "pu" + i + "_adres");
+                    if (a.Length == 0) a = a1;
+                    string row = l + "|" + a.Replace("|", "/");
+                    if (!rows.Contains(row)) rows.Add(row);
+                }
+                SetV("potr", string.Join("\n", rows.ToArray()));
                 List<string> lines = new List<string>();
                 for (int i = 1; i <= n; i++) {
                     string p = "pu" + i + "_";
@@ -31337,9 +31366,12 @@ public class UdalenieForm : Form {
                 foreach (string k in new string[] { "kp", "nab", "dog_name" }) if (Get(jur, k).Length > 0) SetV(k, Get(jur, k));
                 if (Get(jur, "obekt").Length > 0) SetV("obekt", ObjectOf(Get(jur, "obekt")));
                 if (spravka == null) {
-                    SetV("ls", Get(jur, "ls"));
-                    SetV("adres", Get(jur, "adres"));
                     if (Get(jur, "pu").Length > 0) SetV("pu", Get(jur, "pu"));
+                    // 30.11: счётчиков из перевода несколько - потребитель на каждый (адрес как у первого, лицевой второго - вписать)
+                    List<string> rows = new List<string>();
+                    rows.Add(Get(jur, "ls") + "|" + Get(jur, "adres").Replace("|", "/"));
+                    for (int i = 1; i < pu.Count; i++) rows.Add("|" + Get(jur, "adres").Replace("|", "/"));
+                    SetV("potr", string.Join("\n", rows.ToArray()));
                 }
             }
             // 27.11: данных юр лица нет (справку открыли из сохранённых, вписали руками) - договор, карточка, наименование, объект
@@ -31350,6 +31382,13 @@ public class UdalenieForm : Form {
         LayoutCards();
         head.Text = ("Справка в РГ " + V("kp") + (V("nab").Length > 0 ? "/" + V("nab") : "")).Trim();
         headSub.ForeColor = St.Hint;
+        if (potr.Count > 1 && Lss().Count < potr.Count) {
+            // строк потребителей больше, чем лицевых: впишите лицевой (или «×», если у потребителя два счётчика)
+            headSub.ForeColor = St.Warn;
+            headSub.Text = "Счётчиков " + pu.Count + " - впишите лицевой и адрес каждого потребителя (у одного потребителя два счётчика - лишнюю строку «×»)";
+            RefreshState();
+            return;
+        }
         headSub.Text = (jur != null ? "Заполнено из перевода из юр в физ" : found != null ? "Заполнено из справки, юр лицо - из юр базы (" + found + ")" : "Заполнено из справки") +
             " - проверьте показания и наименование юр лица";
         RefreshState();
@@ -31396,6 +31435,15 @@ public class UdalenieForm : Form {
             foreach (string k in new List<string>(inp.Keys)) { string v; if (d.TryGetValue(k, out v)) SetV(k, v); }
             string pv;
             if (d.TryGetValue("pu", out pv)) SetV("pu", pv);
+            if (d.TryGetValue("potr", out pv)) SetV("potr", pv);
+            else {
+                // сохранённая до 30.11: один лицевой (или несколько через запятую) и один адрес
+                string ls, ad;
+                d.TryGetValue("ls", out ls); d.TryGetValue("adres", out ad);
+                List<string> rows = new List<string>();
+                foreach (string l in (ls ?? "").Split(',')) rows.Add(l.Trim() + "|" + (ad ?? "").Replace("|", "/"));
+                SetV("potr", string.Join("\n", rows.ToArray()));
+            }
             savedName = name;
         } finally { loading = false; }
         dirty = false;
@@ -31403,6 +31451,23 @@ public class UdalenieForm : Form {
         head.Text = "Справка в РГ «" + name + "»";
         headSub.Text = "открыта сохранённая - исправьте и сохраните заново";
         RefreshState();
+    }
+
+    // потребители: {лицевой, адрес} непустые строки
+    List<string[]> Potr() {
+        List<string[]> r = new List<string[]>();
+        for (int i = 0; i < potr.Count; i++) {
+            string l = potr.Cell(i, 0), a = potr.Cell(i, 1);
+            if (l.Length > 0 || a.Length > 0) r.Add(new string[] { l, a });
+        }
+        return r;
+    }
+
+    // лицевые всех потребителей (одинаковые - один раз)
+    List<string> Lss() {
+        List<string> r = new List<string>();
+        for (int i = 0; i < potr.Count; i++) { string l = potr.Cell(i, 0); if (l.Length > 0 && !r.Contains(l)) r.Add(l); }
+        return r;
     }
 
     // «CE208BY S53 145.1 JPR.UKVFLZ, № 61811220, г.п. 2023-4; показание; 00003671 кВт*ч» - строка на счётчик
@@ -31417,6 +31482,8 @@ public class UdalenieForm : Form {
             if (pov.Length > 0) s.Add("г.п. " + pov);
             string line = string.Join(", ", s.ToArray());
             if (pok.Length > 0) line += "; показание; " + pok + " кВт*ч";
+            // 30.11: потребителей несколько и строк столько же, сколько ПУ - у счётчика его лицевой
+            if (Lss().Count > 1 && potr.Count == pu.Count && potr.Cell(i, 0).Length > 0) line += " (л/с " + potr.Cell(i, 0) + ")";
             lines.Add(line);
         }
         return string.Join("\n", lines.ToArray());
@@ -31431,8 +31498,23 @@ public class UdalenieForm : Form {
         string ob = V("obekt");
         v["ОБЪЕКТ"] = ob.Length == 0 || ob.StartsWith("«") ? ob : "«" + ob + "»";
         v["ВИД"] = V("vid").Length > 0 ? V("vid") : "квартиры";
-        v["ЛС"] = V("ls");
-        v["АДРЕС"] = V("adres");
+        // 30.11: потребителей несколько - «с собственниками заключены договоры ... №1, №2», адреса - все (разные - с лицевым)
+        List<string[]> ps = Potr();
+        List<string> lss = Lss();
+        v["ЛС"] = string.Join(", №", lss.ToArray());
+        v["ДОГОВОРЫЛС"] = lss.Count > 1 ? "с собственниками заключены договоры на оказание услуги электроснабжения №" + string.Join(", №", lss.ToArray())
+            : "с собственником заключен договор на оказание услуги электроснабжения №" + v["ЛС"];
+        List<string> adr = new List<string>();
+        foreach (string[] x in ps) if (x[1].Length > 0 && !adr.Contains(x[1])) adr.Add(x[1]);
+        v["АДРЕС"] = adr.Count > 0 ? adr[0] : "";
+        if (adr.Count > 1) {
+            List<string> t = new List<string>();
+            foreach (string[] x in ps) if (x[1].Length > 0) t.Add(x[1] + (x[0].Length > 0 ? " (л/с " + x[0] + ")" : ""));
+            v["АДРЕСА"] = "Расположенные по адресам: " + string.Join("; ", t.ToArray());
+        } else v["АДРЕСА"] = "Расположенный по адресу: " + v["АДРЕС"];
+        int npu = 0;
+        for (int i = 0; i < pu.Count; i++) if (pu.Cell(i, 0).Length > 0 || pu.Cell(i, 1).Length > 0) npu++;
+        v["СЛЕДПУ"] = npu > 1 ? "следующие ПУ" : "следующий ПУ";
         v["ПУ"] = PuText();
         v["ИНЖЕНЕР"] = V("inzh");
         v["НАЧАЛЬНИК"] = V("nach");
@@ -31446,10 +31528,13 @@ public class UdalenieForm : Form {
     List<string> Missing() {
         List<string> m = new List<string>();
         foreach (string k in Needed) if (k == "pu" ? PuText().Length == 0 : V(k).Length == 0) m.Add(k);
+        // 30.11: у каждого потребителя - лицевой и адрес
+        if (!m.Contains("ls")) for (int i = 1; i < potr.Count; i++) if (potr.Cell(i, 0).Length == 0) { m.Add("ls" + (i + 1)); break; }
         return m;
     }
 
     static string Caption(string k) {
+        if (k.StartsWith("ls") && k.Length > 2) return "лицевой потребителя " + k.Substring(2);
         switch (k) {
             case "kp": return "договор";
             case "nab": return "карточка";
@@ -31544,6 +31629,9 @@ public class UdalenieForm : Form {
             sb.Append("сохранён=").Append(DateTime.Now.ToString("dd.MM.yyyy HH:mm")).Append("\r\n");
             foreach (string k in inp.Keys) sb.Append(k).Append('=').Append(Memory.Escape(V(k))).Append("\r\n");
             sb.Append("pu=").Append(Memory.Escape(pu.Value)).Append("\r\n");
+            sb.Append("potr=").Append(Memory.Escape(potr.Value)).Append("\r\n");
+            sb.Append("ls=").Append(Memory.Escape(V("ls"))).Append("\r\n");
+            sb.Append("adres=").Append(Memory.Escape(V("adres"))).Append("\r\n");
             File.WriteAllText(Path.Combine(DataFolder(here), name + ".txt"), sb.ToString(), new UTF8Encoding(true));
         } catch (IOException ex) {
             MessageBox.Show(this, "Справка не сохранена (открыта в Word?):\n" + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
