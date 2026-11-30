@@ -312,7 +312,7 @@ public class BsForm : Form {
     string aktWas = "", autoVid = "";
     int obLen, puCount = 1;
     string savedName;
-    RowList pu, moshn, linii;
+    RowList pu, moshn, linii, trafo2;     // trafo2 - 30.11: ещё трансформаторы (Т-2, Т-3 ...)
     Seals seals;
     readonly Dictionary<string, string> autos = new Dictionary<string, string>();
     static readonly string[] Composed = { "adres", "adres_kr", "obekt_full", "obekt_adres", "potr", "plomby", "minus", "paket", "inzh_fio", "liniya", "mesto", "akt_dop" };
@@ -451,6 +451,7 @@ public class BsForm : Form {
         if (key == "pu") return pu.Value;
         if (key == "moshn") return moshn.Value;
         if (key == "linii") return linii.Value;
+        if (key == "trafo2") return trafo2.Value;
         if (key == "plomba_drugoe") return seals.Value;
         Control c;
         if (!inp.TryGetValue(key, out c)) return "";
@@ -465,6 +466,7 @@ public class BsForm : Form {
         if (key == "pu") { pu.Value = v; if (!loading) RefreshState(); return; }
         if (key == "moshn") { moshn.Value = v; if (!loading) RefreshState(); return; }
         if (key == "linii") { linii.Value = v; KabelNote(); PotNote(); if (!loading) { Compose("liniya"); RefreshState(); } return; }
+        if (key == "trafo2") { trafo2.Value = v; TrNote(); PotNote(); return; }
         if (key == "plomba_drugoe") { seals.Value = v; return; }
         Control c;
         if (!inp.TryGetValue(key, out c)) return;
@@ -547,7 +549,7 @@ public class BsForm : Form {
         Seg bal = new Seg("абонента", "РУП «МИНСКЭНЕРГО»");
         Reg("balans", bal);
         c.Grid.Row(F("Участок от границы до учёта на балансе (абонента - потери прибавляются, РУП - вычитаются)", bal, 40));
-        c.Grid.Row(F("Силовой трансформатор между границей и учётом (книга ТКП, табл. Б.1-Б.3, или свой по паспорту)", C("tr_tip", "нет"), 22), F("Uнт, кВ", T("tr_u", null), 6),
+        c.Grid.Row(F("Трансформатор Т-1 (книга ТКП, табл. Б.1-Б.3, или по паспорту)", C("tr_tip", "нет"), 22), F("Uнт, кВ", T("tr_u", null), 6),
             F("Rт, Ом", T("tr_r", null), 7), F("Xт, Ом", T("tr_x", null), 7), F("ΔPхх, кВт", T("tr_dp", null), 8), F("ΔQхх, квар", T("tr_dq", null), 8));
         // 30.11: нового трансформатора нет в книге - данные из паспорта (с сайта завода) в свой справочник
         Button pass = Ui.Button("По паспорту…", false);
@@ -556,11 +558,20 @@ public class BsForm : Form {
         tip.SetToolTip(pass, "Трансформатора нет в книге ТКП (новые ТМГ, ТМГ12 и т.п.) - ввести данные из паспорта: программа посчитает Rт, Xт, ΔQхх и запомнит");
         trNote.Font = St.Small;
         trNote.ForeColor = St.Hint;
-        c.Grid.Row(F(null, trNote, 0), F(" ", pass, 16));
-        linii = new RowList(new string[] { "Uн, кВ", "Марка, сечение", "L, км (или «44 м»)", "r0, Ом/км", "Rл, Ом", "x0, Ом/км", "q30, квар/км" },
-            new int[] { 6, 0, 8, 8, 9, 8, 9 },
-            new bool[] { true, true, false, false, false, false, false },
-            new string[] { "0,4", null, null, null, null, null, null });
+        c.Grid.Row(F(null, trNote, 0), F("Энергия Т-1 от (ПУ, линии)", T("tr_ot", "L3, L4, ПУ 9"), 18), F(" ", pass, 16));
+        // 30.11: несколько трансформаторов (схемы 10 кВ «почти всегда»): Т-2, Т-3 ... - строками, данные по типу как у Т-1
+        trafo2 = new RowList(new string[] { "Ещё трансформатор Т-2, Т-3… (тип)", "Uнт, кВ", "Rт, Ом", "Xт, Ом", "ΔPхх, кВт", "ΔQхх, квар", "Энергия от (ПУ, линии)" },
+            new int[] { 0, 6, 7, 7, 8, 8, 18 },
+            new bool[] { true, false, false, false, false, false, false },
+            new string[] { null, null, null, null, null, null, null });
+        trafo2.Name = "trafo2";
+        Rows(trafo2);
+        trafo2.Edited += delegate(int row, int col) { if (col == 0) Tr2For(row); TrNote(); PotNote(); };
+        c.Grid.Row(F(null, trafo2, 0));
+        linii = new RowList(new string[] { "Uн, кВ", "Марка, сечение", "L, км (или «44 м»)", "r0, Ом/км", "Rл, Ом", "x0, Ом/км", "q30, квар/км", "Энергия от (ПУ, Т-1, L..)" },
+            new int[] { 6, 0, 8, 8, 9, 8, 9, 16 },
+            new bool[] { true, true, false, false, false, false, false, false },
+            new string[] { "0,4", null, null, null, null, null, null, null });
         linii.Name = "linii";
         Rows(linii);
         linii.Edited += delegate(int row, int col) { if (col == 2) Meters(row); if (col == 0 || col == 1) R0For(row); if (col <= 3) RFor(row); KabelNote(); Compose("liniya"); PotNote(); };
@@ -704,6 +715,7 @@ public class BsForm : Form {
             moshn.SetItems(4, lists.Get("БС: выходные"));
             linii.SetItems(0, new List<string>(new string[] { "0,4", "0,22", "6", "10", "35", "110" }));
             linii.SetItems(1, Cables());
+            if (trafo2 != null) trafo2.SetItems(0, Trafo.Types());
             List<string> tr = new List<string>();
             tr.Add("нет");
             Trafo.Own = lists.Get("БС: трансформаторы по паспорту");
@@ -1020,6 +1032,15 @@ public class BsForm : Form {
         SetV("tr_u", PotScheme.N(t.Unt)); SetV("tr_r", PotScheme.N(t.R)); SetV("tr_x", PotScheme.N(t.X)); SetV("tr_dp", PotScheme.N(t.DP)); SetV("tr_dq", PotScheme.N(t.DQ));
     }
 
+    // 30.11: строка «ещё трансформатор» - тип выбран: данные из своего справочника или книги
+    void Tr2For(int row) {
+        TrafoInfo t = Trafo.Find(trafo2.Cell(row, 0));
+        if (t == null) return;
+        if (t.From.IndexOf("вместо") < 0 && trafo2.Cell(row, 0) != t.Type) trafo2.SetCell(row, 0, t.Type);
+        trafo2.SetCell(row, 1, PotScheme.N(t.Unt)); trafo2.SetCell(row, 2, PotScheme.N(t.R)); trafo2.SetCell(row, 3, PotScheme.N(t.X));
+        trafo2.SetCell(row, 4, PotScheme.N(t.DP)); trafo2.SetCell(row, 5, PotScheme.N(t.DQ));
+    }
+
     // откуда данные трансформатора: книга, паспорт или «вместо» (ТМГ без паспорта - как ТМ)
     void TrNote() {
         string tip = V("tr_tip");
@@ -1032,6 +1053,15 @@ public class BsForm : Form {
             else if (i.From.IndexOf("вместо") >= 0) t = i.From + ": у новых ТМГ потери меньше, чем у старых ТМ, - лучше взять паспорт (кнопка «По паспорту…»).";
             else t = "Данные - " + i.From + ".";
         }
+        if (trafo2 != null)
+            for (int i = 0; i < trafo2.Count; i++) {
+                string t2 = trafo2.Cell(i, 0);
+                if (t2.Length == 0 || t2 == "нет") continue;
+                TrafoInfo i2 = Trafo.Find(t2);
+                string w = i2 == null ? "«" + t2 + "» нет в книге и своём справочнике - «По паспорту…» или Rт, Xт, ΔPхх, ΔQхх вписать" :
+                    i2.From.IndexOf("вместо") >= 0 ? i2.From + " - лучше паспорт" : "";
+                if (w.Length > 0) t += (t.Length > 0 ? "\n" : "") + "Т-" + (i + 2) + ": " + w + ".";
+            }
         trNote.Text = t;
         if (IsHandleCreated) LayoutCards();
     }
@@ -1131,7 +1161,10 @@ public class BsForm : Form {
             if (r != DialogResult.OK || made == null) return;
             lists.SaveRow("БС: трансформаторы по паспорту", made.Line());
             FillLists();
-            SetV("tr_tip", made.Type);
+            string k1 = Trafo.Key(V("tr_tip")), km = Trafo.Key(made.Type);
+            bool rowHas = false;
+            for (int i = 0; i < trafo2.Count; i++) if (Trafo.Key(trafo2.Cell(i, 0)) == km) { Tr2For(i); rowHas = true; }
+            if (k1.Length == 0 || V("tr_tip") == "нет" || k1 == km || (Trafo.Find(V("tr_tip")) == null && !rowHas)) SetV("tr_tip", made.Type);
             TrFor();
             TrNote();
             PotNote();
@@ -1141,6 +1174,7 @@ public class BsForm : Form {
 
     // схема учёта -> приборы учёта: прямое включение - ТТ «-», К = 1; через ТТ - К по коэффициентам ТТ (и ТН)
     void UchetFor() {
+        if (uchetQuiet) return;
         string u = V("pot_uchet");
         for (int i = 0; i < pu.Count; i++) {
             if (u == "прямой") { pu.SetCell(i, 8, "-"); pu.SetCell(i, 9, "-"); pu.SetCell(i, 10, "1"); }
@@ -1165,10 +1199,31 @@ public class BsForm : Form {
         if (u.Contains("/100")) want = "через ТТ и ТН";
         else if (hasMax && max >= 30) want = "прямой";
         else if (Ratio(pu.Cell(row, 8)) > 1 || (hasMax && max <= 10)) want = "через ТТ";
+        // 30.11: приборов несколько (прямые и с ТТ вместе) - схема учёта по «старшему» (ТТ и ТН > ТТ > прямой), чужие строки не трогать
+        int filled = 0;
+        for (int i = 0; i < pu.Count; i++) if (!pu.Empty(i)) filled++;
+        if (filled > 1) {
+            bool tt = false, tn = false;
+            for (int i = 0; i < pu.Count; i++) {
+                if (pu.Empty(i)) continue;
+                string a = pu.Cell(i, 8);
+                if (pu.Cell(i, 3).Contains("/100") || (pu.Cell(i, 9).Length > 0 && pu.Cell(i, 9) != "-")) tn = true;
+                if (Ratio(a) > 1 || (a.Length > 0 && a != "-")) tt = true;
+            }
+            if (want == "через ТТ и ТН") tn = true;
+            if (want == "через ТТ") tt = true;
+            string all = tn ? "через ТТ и ТН" : tt ? "через ТТ" : "прямой";
+            if (all == V("pot_uchet")) return;
+            if (all == "через ТТ и ТН" && V("pot_u") == "0,4 кВ") SetV("pot_u", "10 кВ");
+            uchetQuiet = true;
+            try { SetV("pot_uchet", all); } finally { uchetQuiet = false; }
+            return;
+        }
         if (want.Length == 0 || want == V("pot_uchet")) return;
         if (want == "через ТТ и ТН" && V("pot_u") == "0,4 кВ") SetV("pot_u", "10 кВ");
         SetV("pot_uchet", want);
     }
+    bool uchetQuiet;     // схема учёта поставлена по нескольким приборам - строки приборов не переделывать
 
     // тип счётчика выбран: напряжение и ток - как у этого типа в прошлый раз (если в строке заготовка)
     void TypeFill(int row) {
@@ -1291,6 +1346,33 @@ public class BsForm : Form {
         if (V("tr_tip").Length > 0 && V("tr_tip") != "нет" && Num(V("tr_r"), out r) && Num(V("tr_x"), out x) && Num(V("tr_dp"), out dp) && Num(V("tr_dq"), out dq) && Num(V("tr_u"), out unt)) {
             s.Tr = new TrafoInfo();
             s.Tr.Type = V("tr_tip"); s.Tr.R = r; s.Tr.X = x; s.Tr.DP = dp; s.Tr.DQ = dq; s.Tr.Unt = unt;
+            s.Tr.Name = "Т-1"; s.Tr.Ot = V("tr_ot");
+            s.Trs.Add(s.Tr);
+        }
+        // 30.11: ещё трансформаторы - Т-2, Т-3 ... по порядку строк (номер - как в схеме, даже если Т-1 нет)
+        for (int i = 0; i < trafo2.Count; i++) {
+            string tt = trafo2.Cell(i, 0);
+            if (tt.Length == 0 || tt == "нет") continue;
+            if (!Num(trafo2.Cell(i, 1), out unt) || !Num(trafo2.Cell(i, 4), out dp)) continue;
+            TrafoInfo t2 = new TrafoInfo();
+            t2.Type = tt; t2.Unt = unt; t2.DP = dp;
+            if (Num(trafo2.Cell(i, 2), out r)) t2.R = r;
+            if (Num(trafo2.Cell(i, 3), out x)) t2.X = x;
+            if (Num(trafo2.Cell(i, 5), out dq)) t2.DQ = dq;
+            t2.Name = "Т-" + (i + 2); t2.Ot = trafo2.Cell(i, 6);
+            s.Trs.Add(t2);
+        }
+        if (s.Trs.Count != 1) s.Tr = null;
+        if (s.Trs.Count == 1) s.Tr = s.Trs[0];
+        // приборы учёта: номер по строке, свои ТТ («ТТ тока» не «-») и ТН
+        for (int i = 0; i < pu.Count; i++) {
+            if (pu.Empty(i) && i > 0) continue;
+            PotMeter m = new PotMeter();
+            m.No = i + 1;
+            string a = pu.Cell(i, 8), b = pu.Cell(i, 9);
+            m.TT = a.Length > 0 && a != "-";
+            m.TN = b.Length > 0 && b != "-";
+            s.Meters.Add(m);
         }
         int n = 0;
         for (int i = 0; i < linii.Count; i++) {
@@ -1308,6 +1390,7 @@ public class BsForm : Form {
             if (Num(linii.Cell(i, 5), out v)) { l.X0 = v; l.X = v * l.L; }
             if (Num(linii.Cell(i, 6), out v)) l.Q30 = v;
             l.TgD = k != null && k.Section > 95 ? 0.025 : 0.03;
+            l.Ot = linii.Cell(i, 7);
             s.Lines.Add(l);
         }
         return s;
@@ -1334,6 +1417,7 @@ public class BsForm : Form {
         PotScheme s = Scheme();
         StringBuilder x = new StringBuilder();
         x.Append(Omml.P("2. Элементы схемы:", true, false));
+        if (s.Tree) { TreeXml(s, x); return x.ToString() + RestXml(s); }
         x.Append(Omml.P("Расчетный учет электроэнергии - на напряжении " + PotScheme.Uv(s.Uuch) + " кВ, " + (s.Uchet == 0 ? "счетчик прямого включения" :
             s.Uchet == 1 ? "через трансформаторы тока (" + (s.Aron ? "неполнофазная схема подключения счетчика" : "полнофазная схема подключения счетчика") + ")" :
             "через трансформаторы тока и напряжения") + ".", false, true));
@@ -1358,6 +1442,50 @@ public class BsForm : Form {
             tr.Add(new string[] { s.Tr.Type, PotScheme.N(s.Tr.Unt), PotScheme.N(s.Tr.R), PotScheme.N(s.Tr.X), PotScheme.N(s.Tr.DP), PotScheme.N(s.Tr.DQ) });
             x.Append(Omml.Table(new string[] { "Тип", "Uнт, кВ", "Rт, Ом", "Xт, Ом", "ΔPхх, кВт", "ΔQхх, квар" }, tr, new int[] { 2300, 1300, 1400, 1400, 1450, 1450 }));
         }
+        return x.ToString() + RestXml(s);
+    }
+
+    // 30.11: схема «деревом» - приборы учёта, трансформаторы и линии с колонкой «энергия (от чего)»
+    void TreeXml(PotScheme s, StringBuilder x) {
+        List<PotScheme.Node> nodes = s.Nodes(null);
+        List<string> tt = new List<string>(), direct = new List<string>(), all = new List<string>();
+        foreach (PotMeter m in s.Meters) { all.Add(m.No.ToString()); if (m.TT) tt.Add(m.No.ToString()); else direct.Add(m.No.ToString()); }
+        string uch = "Приборы расчетного учета электроэнергии: ПУ " + string.Join(", ", all.ToArray()) + " (на напряжении " + PotScheme.Uv(s.Uuch) + " кВ";
+        if (tt.Count > 0 && direct.Count > 0) uch += "; через трансформаторы тока - ПУ " + string.Join(", ", tt.ToArray()) + ", прямого включения - ПУ " + string.Join(", ", direct.ToArray());
+        else if (tt.Count > 0) uch += "; через трансформаторы тока";
+        else uch += "; прямого включения";
+        if (tt.Count > 0) uch += ", " + (s.Aron ? "неполнофазная схема подключения счетчика" : "полнофазная схема подключения счетчика");
+        x.Append(Omml.P(uch + ").", false, true));
+        x.Append(Omml.P("Энергия элемента схемы - по приборам учета за ним и по элементам, которые питаются через него (п. 4.12 ТКП 460-2017).", false, true));
+        List<string[]> tr = new List<string[]>();
+        foreach (PotScheme.Node n in nodes)
+            if (n.Tr != null) tr.Add(new string[] { n.Name, n.Tr.Type, PotScheme.N(n.Tr.Unt), PotScheme.N(n.Tr.R), PotScheme.N(n.Tr.X), PotScheme.N(n.Tr.DP), PotScheme.N(n.Tr.DQ), PotScheme.OtText(n) });
+        if (tr.Count > 0) {
+            x.Append(Omml.P("Силовые трансформаторы:", false, true));
+            x.Append(Omml.Table(new string[] { "№", "Тип", "Uнт, кВ", "Rт, Ом", "Xт, Ом", "ΔPхх, кВт", "ΔQхх, квар", "Энергия (от чего)" }, tr,
+                new int[] { 600, 1700, 800, 900, 900, 1000, 1000, 2300 }));
+        }
+        foreach (bool high in new bool[] { true, false }) {
+            List<string[]> rows = new List<string[]>();
+            foreach (PotScheme.Node n in nodes) {
+                if (n.Line == null || n.Line.Low == high) continue;
+                PotLine l = n.Line;
+                if (high) rows.Add(new string[] { l.Name, PotScheme.N(l.U), l.Mark, PotScheme.N(l.L), PotScheme.N(l.R0), PotScheme.N(l.R), l.Q30 >= 0 ? PotScheme.N(l.Q30) : "-", PotScheme.OtText(n) });
+                else rows.Add(new string[] { l.Name, PotScheme.Uv(l.U), l.Mark, PotScheme.N(l.L), PotScheme.N(l.R0), PotScheme.N(l.R), PotScheme.OtText(n) });
+            }
+            if (rows.Count == 0) continue;
+            x.Append(Omml.P(high ? "Высоковольтные линии электропередачи:" : "Низковольтные линии электропередачи:", false, true));
+            if (high) x.Append(Omml.Table(new string[] { "№", "Uн, кВ", "Марка, сечение", "L, км", "r0, Ом/км", "Rл = r0·L, Ом", "q30, квар/км", "Энергия (от чего)" }, rows,
+                new int[] { 500, 700, 2100, 800, 900, 1100, 900, 2200 }));
+            else x.Append(Omml.Table(new string[] { "№", "Uн, кВ", "Марка, сечение", "L, км", "r0, Ом/км", "Rл = r0·L, Ом", "Энергия (от чего)" }, rows,
+                new int[] { 500, 800, 2600, 900, 1000, 1200, 2200 }));
+        }
+        x.Append(Omml.P("Удельные сопротивления - ТКП 460-2017 (33240), приложение Б, или паспортные данные.", false, true));
+    }
+
+    // разделы 3 и 4 (сведения и порядок расчёта) - общие для обеих схем
+    string RestXml(PotScheme s) {
+        StringBuilder x = new StringBuilder();
         x.Append(Omml.P("3. Сведения для расчета:", true, false));
         x.Append(Omml.P("Режим работы объектов: " + s.Rezhim + ", дисперсионный коэффициент d = " + PotScheme.N(s.D) + " (таблица 6.5).", false, true));
         x.Append(Omml.P("Время работы в расчетном месяце T (ч) принимается по таблице:", false, true));
@@ -1366,7 +1494,7 @@ public class BsForm : Form {
         x.Append(Omml.Table(new string[] { "январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь" }, mt,
             new int[] { 720, 860, 640, 720, 560, 640, 640, 760, 940, 860, 780, 860 }, 18));
         x.Append(Omml.P("* в високосный год.", false, false));
-        x.Append(Omml.P("Потребление активной энергии за расчетный месяц определяется по показаниям расчетных приборов учета электрической энергии: Wа, кВт·ч.", false, true));
+        x.Append(Omml.P("Потребление активной энергии за расчетный месяц определяется по показаниям расчетных приборов учета электрической энергии: " + (s.Tree ? "Wа ПУi" : "Wа") + ", кВт·ч.", false, true));
         x.Append(Omml.P(s.WpMeter ? "Потребление реактивной энергии за расчетный месяц - по показаниям расчетных приборов учета: Wр, квар·ч."
             : "Потребление реактивной энергии за расчетный месяц при отсутствии показаний: Wр = Wа·tgφ, где tgφ = " + PotScheme.N(s.Tg) + " (таблица 6.4).", false, true));
         x.Append(Omml.P("4. Порядок расчета:", true, false));
@@ -1391,6 +1519,8 @@ public class BsForm : Form {
             lines.Add("L" + (i + 1) + " " + mark + ": " + from + "; " + Kabel.Formula(k, linii.Cell(i, 0)));
         }
         kabelNote.Text = lines.Count == 0 ? "Марка - из списка или своя («АВБбШв 4х120», «СИП-2 3х70+1х54,6», «АС-50»): r0, x0, q30 подставятся по таблицам ТКП 460-2017" : string.Join("\n", lines.ToArray());
+        kabelNote.Text += "\n«Энергия от» (схема с несколькими ПУ или трансформаторами): что питается через этот элемент - номера ПУ и элементы: «1, 3», «L4, L6, ПУ 9», «Т-1». " +
+            "Пусто у всех - одна цепочка: учёт -> линии -> трансформатор -> линии.";
         if (IsHandleCreated) LayoutCards();
     }
 
@@ -1747,6 +1877,7 @@ public class BsForm : Form {
             pu.Value = "";
             moshn.Value = "";
             linii.Value = "";
+            trafo2.Value = "";
             seals.Value = "";
             SetV("obl", memory.Get("БСОбласть", First(lists.Get("БС: область"))));
             SetV("rayon", memory.Get("БСРайон", First(lists.Get("БС: район"))));
@@ -1809,6 +1940,7 @@ public class BsForm : Form {
         d["pu"] = pu.Value;
         d["moshn"] = moshn.Value;
         d["linii"] = linii.Value;
+        d["trafo2"] = trafo2.Value;
         d["plomba_drugoe"] = seals.Value;
         return d;
     }
@@ -1832,7 +1964,7 @@ public class BsForm : Form {
         loading = true;
         try {
             foreach (string k in new List<string>(inp.Keys)) { string v; if (d.TryGetValue(k, out v)) SetV(k, v); }
-            foreach (string k in new string[] { "pu", "moshn", "linii", "plomba_drugoe" }) { string v; if (d.TryGetValue(k, out v)) SetV(k, v); }
+            foreach (string k in new string[] { "pu", "moshn", "linii", "trafo2", "plomba_drugoe" }) { string v; if (d.TryGetValue(k, out v)) SetV(k, v); }
             // пакет, сохранённый раньше: вид объекта - по наименованию (без подстановок), у зарядных станций тип зарядок - Mode 3
             if (V("vid_obekta").Length == 0) SetV("vid_obekta", VidOf(V("obekt")));
             if (V("vid_obekta") == Presets[1][0] && V("ezs_tip").Length == 0) SetV("ezs_tip", "Mode 3");
