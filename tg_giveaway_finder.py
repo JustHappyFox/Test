@@ -1282,7 +1282,10 @@ def post_is_due(last_post: datetime | None, interval_hours: float, now: datetime
 
 def is_manual_post(m: Any) -> bool:
     """Обычный пост в канале (не служебное сообщение вроде «закреплено» или «канал создан»).
-    Запуск официального розыгрыша — тоже пост."""
+    Запуск официального розыгрыша — тоже пост. Итоги розыгрыша (их публикует Telegram сам, когда
+    розыгрыш кончился) — не пост владельца (01.12 владелец: «там были итоги» — бот пропустил слот 22:00)."""
+    if isinstance(getattr(m, "media", None), types.MessageMediaGiveawayResults):
+        return False
     action = getattr(m, "action", None)
     return action is None or isinstance(action, types.MessageActionGiveawayLaunch)
 

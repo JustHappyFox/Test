@@ -526,6 +526,14 @@ class ManualPostTests(unittest.TestCase):
         sent, _ = self.run_post(history, last_post_hours_ago=4)
         self.assertEqual(sent, [])
 
+    def test_giveaway_results_are_not_manual(self):
+        results = types.MessageMediaGiveawayResults(
+            channel_id=900, launch_msg_id=10, winners_count=1, unclaimed_count=0, winners=[1],
+            until_date=NOW - timedelta(hours=1), months=3)
+        history = [self.msg(80, 1, media=results)]
+        sent, _ = self.run_post(history, last_post_hours_ago=4)
+        self.assertEqual(sent, [5])
+
     def test_manual_official_giveaway_detected(self):
         history = [self.msg(70, 1, media=giveaway_media([900], stars=10000, quantity=10))]
         sent, _ = self.run_post(history, last_post_hours_ago=4)
