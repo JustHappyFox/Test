@@ -2199,8 +2199,31 @@ public static class DocxTemplate {
                 e.SetData(ms.ToArray());
             }
         }
+        // 02.12: для старого Word (2007): имена ISO start/end -> left/right во всех частях документа
+        foreach (ZipEntry e in entries) {
+            if (!e.Name.StartsWith("word/") || !e.Name.EndsWith(".xml")) continue;
+            string x = Encoding.UTF8.GetString(e.GetData()), y = ForWord2007(x, e.Name == "word/numbering.xml");
+            if (y != x) e.SetData(new UTF8Encoding(false).GetBytes(y));
+        }
         Zip.Write(output, entries);
         return missing;
+    }
+
+    // 02.12: Word 2007 (нетбук) не понимает имена ISO: рамки и поля ячеек <w:start>/<w:end>, отступы w:ind w:start/w:end,
+    // выравнивание "start"/"end" - у таблиц пропадали вертикальные рамки, «№ ... от ...» справа уезжали влево. Меняется на
+    // left/right (понимают все Word и LibreOffice); нумерация (<w:start w:val> в numbering.xml, номера страниц) не трогается
+    public static string ForWord2007(string x, bool numbering) {
+        if (x.IndexOf("w:start") < 0 && x.IndexOf("w:end") < 0 && x.IndexOf("\"start\"") < 0 && x.IndexOf("\"end\"") < 0) return x;
+        if (!numbering) {
+            x = System.Text.RegularExpressions.Regex.Replace(x, "<w:start([ />])", "<w:left$1");
+            x = System.Text.RegularExpressions.Regex.Replace(x, "<w:end([ />])", "<w:right$1");
+        }
+        x = System.Text.RegularExpressions.Regex.Replace(x, "<w:ind [^>]*>", delegate(System.Text.RegularExpressions.Match m) {
+            return m.Value.Replace(" w:startChars=", " w:leftChars=").Replace(" w:endChars=", " w:rightChars=").Replace(" w:start=", " w:left=").Replace(" w:end=", " w:right=");
+        });
+        x = System.Text.RegularExpressions.Regex.Replace(x, "<w:(jc|lvlJc|tab|tblJc)( [^>]*?)w:val=\"start\"", "<w:$1$2w:val=\"left\"");
+        x = System.Text.RegularExpressions.Regex.Replace(x, "<w:(jc|lvlJc|tab|tblJc)( [^>]*?)w:val=\"end\"", "<w:$1$2w:val=\"right\"");
+        return x;
     }
 
     // ближайший абзац узла (текст в надписях - свой абзац внутри абзаца)
@@ -18558,13 +18581,15 @@ public class DogovorForm : Form {
         v["ЛИЧНЫЙ_НОМЕР"] = Zone(V("lichny"), 10f, true, 139f);
         v["АДРЕС_ПРОЖИВАНИЯ"] = OrLine(V("adres_prozh"));
         v["ТЕЛЕФОН"] = OrLine(V("telefon"));
-        v["ОБЪЕКТ"] = OrLine(LowerFirst(V("obekt")));
+        // 02.12: кадастровый (инвентарный) номер - в строке объекта: «жилой дом (600/С-178978)», как пишут на работе;
+        // отдельной строки под п. 28.1 больше нет
         string kad = V("kadastr");
         bool digits = kad.Length > 0;
         foreach (char ch in kad) if (!char.IsDigit(ch)) digits = false;
-        v["КАДАСТР"] = digits ? "к.н." + kad : kad;
-        // кадастрового номера нет, а потребитель по доверенности - пустой строки под 28.1 нет, на её месте 28.2
-        if (kad.Length == 0 && V("dov") == "1") v["КАДАСТР"] = DocxTemplate.Drop;
+        string ob = LowerFirst(V("obekt"));
+        if (kad.Length > 0 && ob.Length > 0) ob += " (" + (digits ? "к.н. " + kad : kad) + ")";
+        v["ОБЪЕКТ"] = OrLine(ob);
+        v["КАДАСТР"] = DocxTemplate.Drop;
         v["МОЩНОСТЬ"] = Zone(Kw(V("moshn"), ""), 10f, false, 60f);
         v["МОЩНОСТЬ_ОТОПЛ"] = Zone(Kw(V("moshn_otopl"), "0,0"), 10f, false, 85f);
         v["ДОПУСК"] = V("dopusk_nom").Length == 0 ? "\t" + Zw :

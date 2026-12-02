@@ -90,3 +90,11 @@ runtest.sh dogovor razrabotka/tests/t_netbook.cs (run.sh/runtest.sh: SCREEN=Шx�
 - Нет (потеряны с прошлыми сессиями, в git не было): dogtools/extract_engine.py (движок базы из «Поиска» в «Договор» -
   сейчас движок просто лежит копией в dogovor.ps1), page1_tpl.py, zones_tpl.py, скрипт сверки абзацев шаблонов.
   Понадобятся - писать заново и СОХРАНЯТЬ в git (`razrabotka/tools/`).
+
+## Шаблоны .docx и старый Word (02.12)
+- Word 2007 (нетбук) НЕ понимает имена ISO: рамки/поля ячеек `<w:start>`/`<w:end>`, отступы `w:ind w:start/w:end`, выравнивание
+  `w:val="start"/"end"` - у таблиц пропадают вертикальные рамки, правое выравнивание и отступы съезжают влево. LibreOffice и новый
+  Word рисуют нормально, поэтому рендер в PDF этого не ловит. Писать только `left`/`right`. Исправить шаблон:
+  `razrabotka/tools/word2007.py файл.docx`; программа тоже правит при заполнении (DocxTemplate.ForWord2007). Нумерацию
+  (`<w:start w:val>` в numbering.xml, `pgNumType w:start`) не трогать. Проверка: `grep -o '<w:\(start\|end\)[ /]'` в document.xml.
+
