@@ -72,3 +72,6 @@ data = etree.tostring(root, xml_declaration=True, encoding='UTF-8', standalone=T
 with zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as z:
     for i, d in items: z.writestr(i, data if i.filename == 'word/document.xml' else d)
 print(dst)
+
+# 03.12: под таблицей - «Пломбы: «ПЛОМБЫ».» и «ТЕКСТ» (свой текст), 10 пт, влево; пусто - строк нет (вставляются после </w:tbl>;
+# тот же текст - PlombyXml в jur_spravka.cs, которым программа дополняет старый шаблон)

@@ -12,7 +12,7 @@ public static class T {
     }
     static string Text(string docx) {
         foreach (ZipEntry e in Zip.Read(docx)) if (e.Name == "word/document.xml")
-            return System.Text.RegularExpressions.Regex.Replace(Encoding.UTF8.GetString(e.GetData()).Replace("</w:p>", "\n"), "<[^>]+>", "");
+            return System.Text.RegularExpressions.Regex.Replace(System.Text.RegularExpressions.Regex.Replace(Encoding.UTF8.GetString(e.GetData()).Replace("</w:p>", "\n"), "<w:br\\s*/>", "\n"), "<[^>]+>", "");
         return "";
     }
     [STAThread] public static void Main(string[] a) {
@@ -43,6 +43,20 @@ public static class T {
                 s.SetV("att", "Заявление абонента");
                 x = Text(s.Save(false, false));
                 Eq("с приложением - есть", x.Contains("К справке прилагается:") && x.Contains("Заявление абонента.") ? "есть" : "нет", "есть");
+                Console.WriteLine("--- пломбы, свой текст, две копии (03.12)");
+                Eq("две копии - по умолчанию", s.V("dve"), "1");
+                s.SetV("plomba_vvod", "4830542"); s.SetV("plomba_klemm", "4830541"); s.SetV("plomba_drugoe", "ДСТП | 4828778");
+                s.SetV("svoy", "Первая строка своего текста\nВторая строка");
+                string f2 = s.Save(false, false);
+                x = Text(f2);
+                Eq("строка пломб", x.Contains("Пломбы: ВА № 4830542; КК № 4830541; ДСТП № 4828778.") ? "есть" : "нет", "есть");
+                Eq("свой текст - две строки", x.Contains("\nПервая строка своего текста\nВторая строка") ? "есть" : "нет", "есть");
+                int copies = 0, jj = -1; while ((jj = x.IndexOf("СПРАВКА", jj + 1)) >= 0) copies++;
+                Eq("экземпляров на листе", copies.ToString(), "2");
+                System.Collections.Generic.List<SealRegistry.Use> us = SealRegistry.All(a[0], Memory.For(Path.Combine(a[0], "nastroiki.txt")));
+                string got = "";
+                foreach (SealRegistry.Use u in us) if (u.Number == "4828778") got = u.Note + " | " + u.Ls + " | " + u.Date + " | " + u.Source;
+                Eq("пломба в отчёте", got.Length > 0 ? got.Substring(0, got.IndexOf(" | справка юр")) : "нет", "ДСТП | дог. 11118/26 | 25.11.2026");
                 Console.WriteLine("--- «Наряд…»");
                 m.OpenJurNaryad(s, s.NaryadData());
                 return;

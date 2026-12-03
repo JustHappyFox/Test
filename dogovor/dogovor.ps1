@@ -3790,7 +3790,7 @@ public static class St {
             case "Потребитель": case "Абонент": case "Договор и абонент": case "Потребитель и объект": case "Абонент и объект": return new Tint(235, 247, 238, 208, 237, 215, 46, 138, 78);
             case "Объект": return new Tint(253, 245, 229, 248, 229, 188, 196, 126, 24);
             case "Счётчики": case "Прибор учёта": case "Место включения": case "Приборы учёта": return new Tint(232, 246, 247, 201, 234, 237, 22, 126, 138);
-            case "Пломбы и оборудование": case "Пломбы": return new Tint(252, 238, 241, 245, 212, 219, 184, 68, 94);
+            case "Пломбы и оборудование": case "Пломбы": case "Пломбы и свой текст": return new Tint(252, 238, 241, 245, 212, 219, 184, 68, 94);
             case "Дополнительно": case "Текст справки": case "Мощность": return new Tint(244, 246, 230, 228, 235, 196, 116, 138, 26);
             // разделы БС и юр наряда - каждый своим цветом, соседние не сливаются
             case "Электроснабжение": return new Tint(237, 238, 252, 216, 219, 247, 80, 90, 200);
@@ -32765,7 +32765,8 @@ public class JurSpravkaForm : Form {
     readonly ToolTip tip = new ToolTip();
     RowList pu, att;
     public StartMenu Home;
-    string puDateWas = "";      // 03.12: дата данных ПУ до правки - дата подписей идёт за ней
+    string puDateWas = "";
+    Seals seals;                // 03.12: другие пломбы (место | номер) - в справку и в «Мои отчёты пломб»      // 03.12: дата данных ПУ до правки - дата подписей идёт за ней
     public Form Back;
     bool loading, dirty;
     string savedName, autoAtt = "";
@@ -32837,6 +32838,7 @@ public class JurSpravkaForm : Form {
         };
         if (c is ComboBox) { ((ComboBox)c).TextChanged += h; ((ComboBox)c).SelectedIndexChanged += h; }
         else if (c is DateBox) ((DateBox)c).ValueChanged += h;
+        else if (c is CheckBox) ((CheckBox)c).CheckedChanged += h;
         else c.TextChanged += h;
         if (c is TextBox || c is ComboBox) {
             c.Enter += delegate { c.BackColor = St.Focus; };
@@ -32847,9 +32849,11 @@ public class JurSpravkaForm : Form {
     public string V(string key) {
         if (key == "pu") return pu.Value;
         if (key == "att") return att.Value;
+        if (key == "plomba_drugoe") return seals.Value;
         Control c;
         if (!inp.TryGetValue(key, out c)) return "";
         if (c is DateBox) return ((DateBox)c).Text2;
+        if (c is CheckBox) return ((CheckBox)c).Checked ? "1" : "";
         return c.Text.Trim();
     }
 
@@ -32857,9 +32861,11 @@ public class JurSpravkaForm : Form {
         v = v ?? "";
         if (key == "pu") { pu.Value = v; return; }
         if (key == "att") { att.Value = v; return; }
+        if (key == "plomba_drugoe") { seals.Value = v; return; }
         Control c;
         if (!inp.TryGetValue(key, out c)) return;
-        if (c is DateBox) {
+        if (c is CheckBox) ((CheckBox)c).Checked = v == "1";
+        else if (c is DateBox) {
             DateTime d;
             if (DateTime.TryParseExact(v, "dd.MM.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out d)) ((DateBox)c).Value = d;
         } else if (c is Combo) ((Combo)c).Value = v;
@@ -32912,12 +32918,36 @@ public class JurSpravkaForm : Form {
         Reg("data_pu", dpu);
         c.Grid.Row(F("Данные приборов учёта на", dpu, 14));
 
+        // 03.12: пломбы (в справку строкой «Пломбы: ...» и в «Мои отчёты пломб») и свой текст под таблицей
+        c = new Card("Пломбы и свой текст", "пломбы - в справку и в «Мои отчёты пломб»; свой текст - под таблицей; пусто - строк нет", 4);
+        cards.Add(c);
+        seals = new Seals();
+        seals.Name = "plomba_drugoe";
+        seals.Changed += delegate { if (loading) return; dirty = true; RefreshState(); };
+        seals.Resized += delegate { LayoutCards(); };
+        c.Grid.Row(F("на вводном аппарате (ВА)", T("plomba_vvod", "номер"), 16), F("на клеммной крышке (КК)", T("plomba_klemm", "номер"), 16),
+            F("другие: место (ДСТП, ИК, ТТ, ФП) и номер, «+» - ещё", seals, 0));
+        TextBox own = T("svoy", null);
+        own.Multiline = true;
+        own.AcceptsReturn = true;
+        own.ScrollBars = ScrollBars.Vertical;
+        own.Tag = 3;
+        c.Grid.Row(F("Свой текст под таблицей - любой (Enter - новый абзац)", own, 0));
+
         c = new Card("Подписи и даты", "инженер, начальник, дата подписей", 4);
         cards.Add(c);
         DateBox dp = new DateBox();
         Reg("data_podp", dp);
         c.Grid.Row(F("Должность инженера", C("inzh_dolzh", null), 16), F("Инженер", C("inzh", null), 18), F("Должность начальника", C("nach_dolzh", null), 16),
             F("Начальник", C("nach", null), 18), F("Дата подписей", dp, 14));
+        // 03.12: два экземпляра на листе с линией отреза - как справка, по умолчанию включено
+        CheckBox two = new CheckBox();
+        two.Text = "Два экземпляра на листе (линия отреза посередине)";
+        two.Font = St.Base;
+        two.ForeColor = St.Text;
+        two.BackColor = Color.Transparent;
+        Reg("dve", two);
+        c.Grid.Row(F(null, two, 0));
     }
 
     void FillLists() {
@@ -32933,6 +32963,7 @@ public class JurSpravkaForm : Form {
             Items("nach", n);
             Items("nach_dolzh", lists.Get("Должность начальника"));
             att.SetItems(0, lists.Get("Юр справка: приложение"));
+            seals.SetPlaces(lists.Get("Места пломб"));
             pu.SetItems(1, Types());
             pu.SetItems(3, lists.Get("БС: напряжение"));
             pu.SetItems(4, lists.Get("БС: ток счётчика"));
@@ -33223,6 +33254,8 @@ public class JurSpravkaForm : Form {
             foreach (KeyValuePair<string, Control> kv in inp) if (!(kv.Value is DateBox)) SetV(kv.Key, "");
             pu.Value = "";
             att.Value = "";
+            seals.Value = "";
+            SetV("dve", memory.Get("ЮрСправкаДвеКопии", "1"));
             ((DateBox)inp["data_pu"]).Value = DateTime.Today;
             ((DateBox)inp["data_podp"]).Value = DateTime.Today;
             puDateWas = V("data_pu");
@@ -33269,6 +33302,7 @@ public class JurSpravkaForm : Form {
             string pv;
             if (d.TryGetValue("pu", out pv)) SetV("pu", pv);
             if (d.TryGetValue("att", out pv)) { SetV("att", pv); autoAtt = ""; }
+            if (d.TryGetValue("plomba_drugoe", out pv)) SetV("plomba_drugoe", pv);
             savedName = name;
         } finally { loading = false; }
         dirty = false;
@@ -33291,6 +33325,9 @@ public class JurSpravkaForm : Form {
         // 03.12: документов не прилагается - ни «К справке прилагается:», ни строк приложений
         v["ПРИЛ_ЗАГ"] = a.Count > 0 ? "К справке прилагается:" : DocxTemplate.Drop;
         v["ПРИЛОЖЕНИЕ"] = a.Count > 0 ? string.Join("\n", a.ToArray()) : DocxTemplate.Drop;
+        string pl = SealsText();
+        v["ПЛОМБЫ"] = pl.Length > 0 ? pl : DocxTemplate.Drop;
+        v["ТЕКСТ"] = V("svoy").Length > 0 ? V("svoy").Replace("\r\n", "\n") : DocxTemplate.Drop;
         v["ДАТАПУ"] = V("data_pu");
         v["ДАТАПОДП"] = V("data_podp");
         v["ИНЖДОЛЖН"] = V("inzh_dolzh").Length > 0 ? V("inzh_dolzh") : "Инженер по РПЭ";
@@ -33371,6 +33408,23 @@ public class JurSpravkaForm : Form {
             for (int i = 0; i < rows.Count; i++) foreach (KeyValuePair<string, string> kv in rows[i]) v[kv.Key + "_" + (i + 1)] = kv.Value;
             DocxTemplate.Fill(tmp, output, v);
         } finally { try { File.Delete(tmp); } catch { } }
+        if (V("dve") == "1") DocxTemplate.TwoCopies(output);
+    }
+
+    // пломбы строкой: «ВА № 45678801; КК № 45678802; ДСТП № 45678803»
+    public string SealsText() {
+        List<string> parts = new List<string>();
+        foreach (string[] pk in new string[][] { new string[] { "ВА", "plomba_vvod" }, new string[] { "КК", "plomba_klemm" } }) {
+            List<string> n = SealRegistry.Numbers(V(pk[1]));
+            if (n.Count > 0) parts.Add(pk[0] + " № " + string.Join(", ", n.ToArray()));
+            else if (V(pk[1]).Length > 0) parts.Add(pk[0] + " " + V(pk[1]));
+        }
+        foreach (string[] sl in Seals.Parse(seals.Value)) {
+            string place = sl[0].Length > 0 ? sl[0] + " " : "";
+            List<string> n = SealRegistry.Numbers(sl[1]);
+            parts.Add((place + (n.Count > 0 ? "№ " + string.Join(", ", n.ToArray()) : sl[1])).Trim());
+        }
+        return string.Join("; ", parts.ToArray());
     }
 
     // 03.12: данные справки для юр наряда: абонент, адрес, объект, включение/отключение - по причине, подписи
@@ -33390,6 +33444,10 @@ public class JurSpravkaForm : Form {
 
     // 03.12: шаблон старый (не заменился при обновлении) - «Наименование плательщика:», отступ у «Объект:» и всегда
     // «К справке прилагается:» - исправить в рабочей копии, как в новом шаблоне
+    // 03.12: под таблицей - «Пломбы: ...» и свой текст (10 пт, влево); пусто - строк нет
+    const string PlombyXml = "<w:p><w:pPr><w:spacing w:before=\"60\" w:after=\"0\"/><w:jc w:val=\"left\"/></w:pPr><w:r><w:rPr><w:sz w:val=\"20\"/><w:szCs w:val=\"20\"/></w:rPr><w:t xml:space=\"preserve\">Пломбы: «ПЛОМБЫ».</w:t></w:r></w:p>" +
+        "<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\"/><w:jc w:val=\"left\"/></w:pPr><w:r><w:rPr><w:sz w:val=\"20\"/><w:szCs w:val=\"20\"/></w:rPr><w:t xml:space=\"preserve\">«ТЕКСТ»</w:t></w:r></w:p>";
+
     static void OldTemplate(string docx) {
         try {
             List<ZipEntry> entries = Zip.Read(docx);
@@ -33400,6 +33458,8 @@ public class JurSpravkaForm : Form {
                 x = Regex.Replace(x, "<w:r>(?:(?!</w:r>).)*?<w:t xml:space=\"preserve\">Наименование плательщика:  </w:t></w:r>", "", RegexOptions.Singleline);
                 x = Regex.Replace(x, "<w:r>(?:(?!</w:r>).)*?<w:t xml:space=\"preserve\"> {12}</w:t></w:r>(<w:r>(?:(?!</w:r>).)*?<w:t xml:space=\"preserve\">Объект: </w:t>)", "$1", RegexOptions.Singleline);
                 x = x.Replace("К справке прилагается:", "«ПРИЛ_ЗАГ»");
+                int te = x.IndexOf("</w:tbl>");
+                if (x.IndexOf("«ПЛОМБЫ»") < 0 && te > 0) x = x.Insert(te + 8, PlombyXml);
                 // подписи: черта до одной позиции (табуляция с подчёркиванием), Ф.И.О. жирным без подчёркивания
                 x = Regex.Replace(x, "<w:p>(?:(?!</w:p>).)*</w:p>", delegate(Match m) {
                     string q = m.Value;
@@ -33458,6 +33518,7 @@ public class JurSpravkaForm : Form {
             foreach (string k in inp.Keys) sb.Append(k).Append('=').Append(Memory.Escape(V(k))).Append("\r\n");
             sb.Append("pu=").Append(Memory.Escape(pu.Value)).Append("\r\n");
             sb.Append("att=").Append(Memory.Escape(att.Value)).Append("\r\n");
+            sb.Append("plomba_drugoe=").Append(Memory.Escape(seals.Value)).Append("\r\n");
             File.WriteAllText(Path.Combine(DataFolder(here), name + ".txt"), sb.ToString(), new UTF8Encoding(true));
         } catch (IOException ex) {
             MessageBox.Show(this, "Справка не сохранена (открыта в Word?):\n" + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -33466,6 +33527,7 @@ public class JurSpravkaForm : Form {
         memory.Remember("юр справка абонент", V("abonent"));
         memory.Remember("юр справка причина", V("prichina"));
         memory.Values["ЮрСправкаПричина"] = V("prichina");
+        memory.Values["ЮрСправкаДвеКопии"] = V("dve");
         memory.Values["ЮрСправкаДолжностьИнженера"] = V("inzh_dolzh");
         memory.Values["ЮрСправкаИнженер"] = V("inzh");
         memory.Values["ЮрСправкаНачальник"] = V("nach");
@@ -33640,6 +33702,7 @@ public static class SealRegistry {
         try { r.AddRange(FromContracts(Path.Combine(DogovorForm.Folder(here, memory), "данные"))); } catch { }
         try { r.AddRange(FromSpravki(SpravkaForm.DataFolder(here))); } catch { }
         try { r.AddRange(FromBs(BsForm.DataFolder(here))); } catch { }
+        try { r.AddRange(FromJurSpravki(JurSpravkaForm.DataFolder(here))); } catch { }
         return r;
     }
 
@@ -33664,6 +33727,37 @@ public static class SealRegistry {
                 u.Meter = Get(d, "pu1_zav");
                 u.Address = Get(d, "adres_kr");
                 u.Source = "пакет документов " + Path.GetFileNameWithoutExtension(f);
+                r.Add(u);
+            }
+        }
+        return r;
+    }
+
+    // 03.12: справки юр - пломбы (ВА, КК, другие); вместо лицевого - договор/карточка, счётчик - первый в справке
+    public static List<Use> FromJurSpravki(string dataDir) {
+        List<Use> r = new List<Use>();
+        if (!Directory.Exists(dataDir)) return r;
+        foreach (string f in Directory.GetFiles(dataDir, "*.txt")) {
+            Dictionary<string, string> d;
+            try { d = DogovorForm.ReadData(f); } catch { continue; }
+            List<string[]> seals = new List<string[]>();
+            foreach (string n in Numbers(Get(d, "plomba_vvod"))) seals.Add(new string[] { n, "ВА" });
+            foreach (string n in Numbers(Get(d, "plomba_klemm"))) seals.Add(new string[] { n, "КК" });
+            foreach (string[] s in Seals.Parse(Get(d, "plomba_drugoe")))
+                foreach (string n in Numbers(s[1])) seals.Add(new string[] { n, s[0] });
+            string kp = Get(d, "kp"), nab = Get(d, "nab"), meter = "";
+            string[] pu = Get(d, "pu").Split('\n');
+            if (pu.Length > 0) { string[] c = pu[0].Split('|'); if (c.Length > 2) meter = c[2].Trim(); }
+            foreach (string[] s in seals) {
+                Use u = new Use();
+                u.Number = s[0];
+                u.Note = Note(s[1]);
+                u.Date = Get(d, "data_podp");
+                u.Ls = kp.Length > 0 ? "дог. " + kp + (nab.Length > 0 ? "/" + nab : "") : "";
+                u.Meter = meter;
+                u.Address = Get(d, "adres");
+                u.Source = "справка юр " + Path.GetFileNameWithoutExtension(f);
+                u.Spravka = true;
                 r.Add(u);
             }
         }
