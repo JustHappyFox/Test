@@ -67,6 +67,8 @@ for p in body.iter(W + 'p'):
     for t in p.iter(W + 't'):
         if t.text == 'К справке прилагается:': t.text = '«ПРИЛ_ЗАГ»'
 data = etree.tostring(root, xml_declaration=True, encoding='UTF-8', standalone=True)
+# 03.12 (фото пользователя): подписи - черта до одной позиции (табуляция 6237 с подчёркиванием), Ф.И.О. жирным без подчёркивания -
+# после сохранения: python3 jur_spravka_podpisi.py (та же правка, что OldTemplate в jur_spravka.cs)
 with zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as z:
     for i, d in items: z.writestr(i, data if i.filename == 'word/document.xml' else d)
 print(dst)

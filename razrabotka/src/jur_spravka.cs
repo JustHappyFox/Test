@@ -651,6 +651,17 @@ public class JurSpravkaForm : Form {
                 x = Regex.Replace(x, "<w:r>(?:(?!</w:r>).)*?<w:t xml:space=\"preserve\">Наименование плательщика:  </w:t></w:r>", "", RegexOptions.Singleline);
                 x = Regex.Replace(x, "<w:r>(?:(?!</w:r>).)*?<w:t xml:space=\"preserve\"> {12}</w:t></w:r>(<w:r>(?:(?!</w:r>).)*?<w:t xml:space=\"preserve\">Объект: </w:t>)", "$1", RegexOptions.Singleline);
                 x = x.Replace("К справке прилагается:", "«ПРИЛ_ЗАГ»");
+                // подписи: черта до одной позиции (табуляция с подчёркиванием), Ф.И.О. жирным без подчёркивания
+                x = Regex.Replace(x, "<w:p>(?:(?!</w:p>).)*</w:p>", delegate(Match m) {
+                    string q = m.Value;
+                    if (q.IndexOf("«ИНЖДОЛЖН»") < 0 && q.IndexOf("«НАЧДОЛЖН»") < 0) return q;
+                    // после ExpandRows (XmlDocument) пустые теги - с пробелом перед «/>»
+                    q = Regex.Replace(q, "<w:tab w:val=\"left\" w:pos=\"3465\" w:leader=\"none\"\\s*/>", "<w:tab w:val=\"left\" w:pos=\"6237\" w:leader=\"underscore\"/>");
+                    q = Regex.Replace(q, "<w:t xml:space=\"preserve\">«ИНЖДОЛЖН» _+/«ИНЖЕНЕР»</w:t>", "<w:t xml:space=\"preserve\">«ИНЖДОЛЖН» </w:t><w:tab/><w:t>/«ИНЖЕНЕР»</w:t>");
+                    q = Regex.Replace(q, "<w:t>«НАЧДОЛЖН»_+/</w:t></w:r><w:r><w:rPr>(?:(?!</w:rPr>).)*</w:rPr><w:t>«НАЧАЛЬНИК»</w:t>",
+                        "<w:t xml:space=\"preserve\">«НАЧДОЛЖН» </w:t><w:tab/><w:t>/«НАЧАЛЬНИК»</w:t>");
+                    return q;
+                }, RegexOptions.Singleline);
                 if (x == was) continue;
                 e.SetData(new UTF8Encoding(false).GetBytes(x));
                 changed = true;
