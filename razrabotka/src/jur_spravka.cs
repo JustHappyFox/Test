@@ -628,6 +628,7 @@ public class JurSpravkaForm : Form {
     public Dictionary<string, string> NaryadData() {
         Dictionary<string, string> d = new Dictionary<string, string>();
         d["potr"] = V("abonent");
+        d["dogkart"] = V("kp") + (V("nab").Length > 0 ? "/" + V("nab") : "");
         d["adres"] = V("adres").TrimEnd('.');
         d["obekty"] = V("obekt").Trim('«', '»', ' ', '"');
         string p = V("prichina").ToLowerInvariant();

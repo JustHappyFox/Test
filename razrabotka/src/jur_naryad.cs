@@ -25,7 +25,9 @@ public class JurNaryadForm : Form {
     public JurNaryadForm(string here) {
         Load += delegate { St.Dress(this); };
         this.here = here;
-        templateFile = Path.Combine(here, "jur_naryad.docx");
+        // 03.12: «наряд юр - по форм-фактору как быт» - бланк быта naryad.docx (альбомный лист, корешок); нет его - прежний A4
+        templateFile = Path.Combine(here, "naryad.docx");
+        if (!File.Exists(templateFile)) templateFile = Path.Combine(here, "jur_naryad.docx");
         lists = new Lists(Path.Combine(here, "spravochniki.txt"));
         memory = Memory.For(Path.Combine(here, "nastroiki.txt"));
         Text = "Юр наряд на включение / отключение";
@@ -127,9 +129,9 @@ public class JurNaryadForm : Form {
 
         c = new Card("Потребитель и объект", "наименование, место и причина включения, адрес, объекты", 4);
         cards.Add(c);
-        c.Grid.Row(F("Наименование предприятия потребителя", C("potr", "ООО «...»"), 0));
+        c.Grid.Row(F("Наименование предприятия потребителя", C("potr", "ООО «...»"), 0), F("Договор-карточка", T("dogkart", "8343/54"), 12));
         c.Grid.Row(F("Место включения (отключения)", C("mesto", "РП-301 с.1 яч.17, с.2 яч.18"), 0), F("Причина", C("prichina", "Допуск в эксплуатацию"), 30));
-        c.Grid.Row(F("Адрес (с подстанцией)", T("adres", "д. ..., ул. ... (КТПБ-...)"), 0));
+        c.Grid.Row(F("Адрес (с подстанцией)", T("adres", "д. ..., ул. ... (КТПБ-...)"), 0), F("Телефон", T("tel", "+375 ..."), 18));
         TextBox ob = T("obekty", null);
         ob.Multiline = true;
         ob.ScrollBars = ScrollBars.Vertical;
@@ -344,6 +346,8 @@ public class JurNaryadForm : Form {
         loading = true;
         try {
             if (d.TryGetValue("abonent", out v)) SetV("potr", v);
+            if (d.TryGetValue("dog_nom", out v)) SetV("dogkart", v);
+            if (d.TryGetValue("tel", out v)) SetV("tel", v);
             if (d.TryGetValue("mesto", out v)) SetV("mesto", v);
             string adres = d.TryGetValue("adres_kr", out v) ? v : "", pit = d.TryGetValue("pitanie", out v) ? v : "";
             SetV("adres", adres + (pit.Length > 0 ? " (" + pit + ")" : ""));
@@ -364,7 +368,7 @@ public class JurNaryadForm : Form {
         string v;
         loading = true;
         try {
-            foreach (string k in new string[] { "potr", "adres", "obekty", "vid", "inzh", "nach", "nach_dolzh" })
+            foreach (string k in new string[] { "potr", "dogkart", "tel", "adres", "obekty", "vid", "inzh", "nach", "nach_dolzh" })
                 if (d.TryGetValue(k, out v) && v.Length > 0) SetV(k, v);
         } finally { loading = false; }
         dirty = true;
@@ -419,15 +423,29 @@ public class JurNaryadForm : Form {
         v["ВИДА"] = on ? "включения" : "отключения";
         v["ВИДП"] = on ? "подключение" : "отключение";
         v["ВИДА2"] = on ? "подключения" : "отключения";
-        v["ПОТРЕБИТЕЛЬ"] = V("potr");
+        // 03.12: после названия - договор-карточка, после адреса - телефон
+        v["ПОТРЕБИТЕЛЬ"] = V("potr") + (V("dogkart").Length > 0 && V("potr").IndexOf(V("dogkart")) < 0 ? " (дог. " + V("dogkart") + ")" : "");
         v["МЕСТО"] = V("mesto");
         v["ПРИЧИНА"] = V("prichina");
-        v["АДРЕС"] = V("adres");
+        v["АДРЕС"] = V("adres").TrimEnd('.', ' ') + (V("tel").Length > 0 && V("adres").IndexOf(V("tel")) < 0 ? ", тел. " + V("tel") : "");
+        // бланк быта (naryad.docx): кому - РЭС, объект, дата «dd» месяц yyyy, один наряд (второй половины нет)
+        v["КОМУ"] = V("res");
+        v["ЛС"] = "";
+        v["ОБЪЕКТ"] = V("obekty").Replace("\r\n", " ").Replace("\n", " ");
+        DateTime dd = ((DateBox)inp["data"]).Value;
+        bool dated = V("s_datoy") == "1";
+        v["ДАТАН"] = dated ? "«" + dd.ToString("dd") + "» " + Months[dd.Month - 1] + " " + dd.Year : "«______» ______________ " + DateTime.Today.Year;
+        v["ГОД"] = (dated ? dd.Year : DateTime.Today.Year).ToString();
+        v["Н2"] = DocxTemplate.Drop;
         v["ОБЪЕКТЫ"] = V("obekty").Replace("\r\n", " ").Replace("\n", " ");
         v["НАЧДОЛЖН"] = V("nach_dolzh");
         v["НАЧАЛЬНИК"] = V("nach");
         v["ИНЖДОЛЖН"] = V("inzh_dolzh");
         v["ИНЖЕНЕР"] = V("inzh");
+        if (Path.GetFileName(templateFile) == "naryad.docx") {
+            // в бланке быта: «Включение произвел», «Дата включения»
+            v["ВИДП"] = on ? "Включение" : "Отключение";
+        } else v["ДАТАН"] = DateText(false);
         return v;
     }
 

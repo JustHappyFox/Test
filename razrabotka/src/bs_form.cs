@@ -1559,7 +1559,7 @@ public class BsForm : Form {
         else if (key == "minus_x" || key == "minus_y") Compose("minus");
         else if (key.StartsWith("plomba") || key == "va_tok") Compose("plomby");
         else if (key == "inzh") Compose("inzh_fio");
-        else if (key == "dog_nom") Compose("paket");
+        else if (key == "dog_nom") { Compose("paket"); Compose("potr"); }
         else if (key == "shema") ShemaNote();
         else if (key == "rezhim") { string d = DOf(V("rezhim")); if (d.Length > 0) SetV("pot_d", d); }
         else if (key == "tg_vid") { foreach (string[] x in TgVidy) if (x[0] == V("tg_vid")) SetV("pot_tg", x[1]); }
@@ -1625,7 +1625,8 @@ public class BsForm : Form {
             case "obekt_adres":
                 return V("obekt").Length == 0 ? "" : V("obekt") + (V("adres").Length > 0 ? " по адресу: " + V("adres") + "." : "") + (V("kod").Length > 0 ? " (" + V("kod") + ")" : "");
             case "potr":
-                return V("abonent").Length == 0 ? "" : V("abonent") + (V("tel").Length > 0 ? " (" + V("tel") + ")" : "");
+                // 03.12: в наряде после названия - договор, телефон - после адреса
+                return V("abonent").Length == 0 ? "" : V("abonent") + (V("dog_nom").Length > 0 ? " (дог. " + V("dog_nom") + ")" : "");
             case "minus":
                 return V("minus_x").Length == 0 && V("minus_y").Length == 0 ? "" : "Данные прибора учёта № " + V("minus_x") + " минусуются от данных прибора учёта № " + V("minus_y") + ".";
             case "plomby": return SealsText();
@@ -2067,7 +2068,7 @@ public class BsForm : Form {
         v["ОБЪЕКТКР"] = V("obekt_kr");
         v["АДРЕС"] = V("adres").TrimEnd('.');
         v["АДРЕСКР"] = V("adres_kr");
-        v["АДРЕСНАР"] = V("adres_kr") + (V("selsovet").Length > 0 ? " (" + Ss(V("selsovet")) + ")" : "");
+        v["АДРЕСНАР"] = V("adres_kr") + (V("selsovet").Length > 0 ? " (" + Ss(V("selsovet")) + ")" : "") + (V("tel").Length > 0 ? ", тел. " + V("tel") : "");
         v["ПИТАНИЕ"] = V("pitanie");
         v["ДАТАРАЗГР"] = V("data_razgr");
         v["ЛИНИЯ"] = V("liniya");
