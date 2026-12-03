@@ -53,11 +53,19 @@ cap = [k for k in kids if k.tag == W + 'p' and text(k).startswith('Данные 
 tbl = cap.getnext()
 assert tbl.tag == W + 'tbl'
 att = copy.deepcopy(cap)
-set_text(att, 'К справке прилагается:', bold=True, center=True, underline=True)
+set_text(att, 'К справке прилагается:', bold=True, center=True, underline=True)   # ниже станет полем «ПРИЛ_ЗАГ»
 lst = copy.deepcopy(cap)
 set_text(lst, '«ПРИЛОЖЕНИЕ»', bold=False, center='left', underline=False)   # строки - влево (по ширине растягивает)
 cap.addprevious(att); cap.addprevious(lst)
 body.remove(cap); body.remove(tbl)
+# 03.12 (фото пользователя): «Абонент:» без «Наименование плательщика:», «Объект:» без отступа; «К справке прилагается:» - поле
+# «ПРИЛ_ЗАГ» (нет приложений - строки нет)
+for p in body.iter(W + 'p'):
+    for r in list(p.findall(W + 'r')):
+        t = ''.join(x.text or '' for x in r.iter(W + 't'))
+        if t == 'Наименование плательщика:  ' or (t == ' ' * 12 and 'Объект:' in text(p)): p.remove(r)
+    for t in p.iter(W + 't'):
+        if t.text == 'К справке прилагается:': t.text = '«ПРИЛ_ЗАГ»'
 data = etree.tostring(root, xml_declaration=True, encoding='UTF-8', standalone=True)
 with zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as z:
     for i, d in items: z.writestr(i, data if i.filename == 'word/document.xml' else d)

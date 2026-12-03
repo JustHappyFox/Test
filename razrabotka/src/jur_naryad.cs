@@ -359,6 +359,21 @@ public class JurNaryadForm : Form {
         RefreshState();
     }
 
+    // 03.12: из справки юр - абонент, адрес, объект, вид (по причине справки), подписи; место включения - вписать
+    public void FromJurSpravka(Dictionary<string, string> d) {
+        string v;
+        loading = true;
+        try {
+            foreach (string k in new string[] { "potr", "adres", "obekty", "vid", "inzh", "nach", "nach_dolzh" })
+                if (d.TryGetValue(k, out v) && v.Length > 0) SetV(k, v);
+        } finally { loading = false; }
+        dirty = true;
+        Enable();
+        headSub.ForeColor = St.Hint;
+        headSub.Text = "Заполнено из справки юр - впишите место включения (отключения) и проверьте причину";
+        RefreshState();
+    }
+
     void OpenSaved() {
         string dir = DataFolder(here);
         if (!Directory.Exists(dir) || Directory.GetFiles(dir, "*.txt").Length == 0) { MessageBox.Show(this, "Сохранённых юр нарядов пока нет.", Text); return; }

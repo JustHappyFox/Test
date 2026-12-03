@@ -20172,6 +20172,16 @@ public class StartMenu : Form {
         if (from != jspr) from.Hide();
     }
 
+    // 03.12: юр наряд по справке юр (абонент, адрес, объект, вид); справка остаётся - «Назад» вернёт в неё
+    public void OpenJurNaryad(Form from, Dictionary<string, string> data) {
+        bool ask = jnar != null && !jnar.IsDisposed && jnar.Unsaved;
+        OpenJurNaryad(from);
+        if (data == null || jnar == null || jnar.IsDisposed) return;
+        if (ask && MessageBox.Show(jnar, "Юр наряд не сохранён. Заполнить его по справке? Введённое в наряде пропадёт.", jnar.Text, MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+        jnar.FromJurSpravka(data);
+    }
+
     // юр наряд (A4); from - куда вернётся «Назад»
     public void OpenJurNaryad(Form from) {
         Crash.Mark("открываю юр наряд");
@@ -30735,6 +30745,21 @@ public class JurNaryadForm : Form {
         RefreshState();
     }
 
+    // 03.12: из справки юр - абонент, адрес, объект, вид (по причине справки), подписи; место включения - вписать
+    public void FromJurSpravka(Dictionary<string, string> d) {
+        string v;
+        loading = true;
+        try {
+            foreach (string k in new string[] { "potr", "adres", "obekty", "vid", "inzh", "nach", "nach_dolzh" })
+                if (d.TryGetValue(k, out v) && v.Length > 0) SetV(k, v);
+        } finally { loading = false; }
+        dirty = true;
+        Enable();
+        headSub.ForeColor = St.Hint;
+        headSub.Text = "Заполнено из справки юр - впишите место включения (отключения) и проверьте причину";
+        RefreshState();
+    }
+
     void OpenSaved() {
         string dir = DataFolder(here);
         if (!Directory.Exists(dir) || Directory.GetFiles(dir, "*.txt").Length == 0) { MessageBox.Show(this, "Сохранённых юр нарядов пока нет.", Text); return; }
@@ -32716,6 +32741,7 @@ public class JurSpravkaForm : Form {
     readonly ToolTip tip = new ToolTip();
     RowList pu, att;
     public StartMenu Home;
+    string puDateWas = "";      // 03.12: дата данных ПУ до правки - дата подписей идёт за ней
     public Form Back;
     bool loading, dirty;
     string savedName, autoAtt = "";
@@ -32778,6 +32804,11 @@ public class JurSpravkaForm : Form {
             Crash.Mark("справка юр, поле " + key);
             dirty = true;
             if (key == "prichina") AttFor();
+            // 03.12: дата подписей - как дата данных приборов учёта, пока её не меняли отдельно (у пользователя везде одна дата)
+            if (key == "data_pu") {
+                if (puDateWas.Length == 0 || V("data_podp") == puDateWas) SetV("data_podp", V("data_pu"));
+                puDateWas = V("data_pu");
+            }
             RefreshState();
         };
         if (c is ComboBox) { ((ComboBox)c).TextChanged += h; ((ComboBox)c).SelectedIndexChanged += h; }
@@ -33113,6 +33144,11 @@ public class JurSpravkaForm : Form {
         Button look = Ui.Button("Предпросмотр", false);
         look.Size = new Size(140, 38);
         look.Click += delegate { Preview(); };
+        // 03.12: «из юр справок не могу сделать наряд на подключение/отключение» - юр наряд по данным справки
+        Button nar = Ui.Button("Наряд…", false);
+        nar.Size = new Size(110, 38);
+        nar.Click += delegate { if (Home != null) Home.OpenJurNaryad(this, NaryadData()); };
+        tip.SetToolTip(nar, "Наряд на включение/отключение (юр) по этой справке: абонент, адрес, объект, причина; справка остаётся открытой");
         Button save = Ui.Button("Сохранить справку", true);
         save.Size = new Size(210, 40);
         save.Click += delegate { Save(true, true); };
@@ -33123,12 +33159,14 @@ public class JurSpravkaForm : Form {
         status.TextAlign = ContentAlignment.MiddleLeft;
         p.Controls.Add(clear);
         p.Controls.Add(look);
+        p.Controls.Add(nar);
         p.Controls.Add(save);
         p.Controls.Add(status);
         p.Resize += delegate {
             save.Location = new Point(p.ClientSize.Width - 24 - save.Width, 13);
             look.Location = new Point(save.Left - 10 - look.Width, 14);
-            status.SetBounds(clear.Right + 16, 14, Math.Max(10, look.Left - clear.Right - 32), 38);
+            nar.Location = new Point(look.Left - 10 - nar.Width, 14);
+            status.SetBounds(clear.Right + 16, 14, Math.Max(10, nar.Left - clear.Right - 32), 38);
             status.Font = status.Width < 300 ? St.Small : St.Base;
         };
         return p;
@@ -33163,6 +33201,7 @@ public class JurSpravkaForm : Form {
             att.Value = "";
             ((DateBox)inp["data_pu"]).Value = DateTime.Today;
             ((DateBox)inp["data_podp"]).Value = DateTime.Today;
+            puDateWas = V("data_pu");
             SetV("prichina", memory.Get("ЮрСправкаПричина", First(lists.Get("Юр справка: причина"))));
             SetV("inzh_dolzh", memory.Get("ЮрСправкаДолжностьИнженера", First(lists.Get("Юр справка: должность инженера"))));
             string eng = memory.Get("ЮрСправкаИнженер", memory.Get("СправкаИнженер", ""));
@@ -33225,7 +33264,9 @@ public class JurSpravkaForm : Form {
         v["ПРИЧИНА"] = p.Length > 0 && !p.EndsWith(".") ? p + "." : p;
         List<string> a = new List<string>();
         for (int i = 0; i < att.Count; i++) if (att.Cell(i, 0).Length > 0) a.Add(att.Cell(i, 0).TrimEnd('.') + ".");
-        v["ПРИЛОЖЕНИЕ"] = string.Join("\n", a.ToArray());
+        // 03.12: документов не прилагается - ни «К справке прилагается:», ни строк приложений
+        v["ПРИЛ_ЗАГ"] = a.Count > 0 ? "К справке прилагается:" : DocxTemplate.Drop;
+        v["ПРИЛОЖЕНИЕ"] = a.Count > 0 ? string.Join("\n", a.ToArray()) : DocxTemplate.Drop;
         v["ДАТАПУ"] = V("data_pu");
         v["ДАТАПОДП"] = V("data_podp");
         v["ИНЖДОЛЖН"] = V("inzh_dolzh").Length > 0 ? V("inzh_dolzh") : "Инженер по РПЭ";
@@ -33302,9 +33343,44 @@ public class JurSpravkaForm : Form {
         string tmp = output + ".pu.tmp";
         try {
             DocxTemplate.ExpandRows(templateFile, tmp, "ПУТОЧКА", null, rows, new string[0], new string[0]);
+            OldTemplate(tmp);
             for (int i = 0; i < rows.Count; i++) foreach (KeyValuePair<string, string> kv in rows[i]) v[kv.Key + "_" + (i + 1)] = kv.Value;
             DocxTemplate.Fill(tmp, output, v);
         } finally { try { File.Delete(tmp); } catch { } }
+    }
+
+    // 03.12: данные справки для юр наряда: абонент, адрес, объект, включение/отключение - по причине, подписи
+    public Dictionary<string, string> NaryadData() {
+        Dictionary<string, string> d = new Dictionary<string, string>();
+        d["potr"] = V("abonent");
+        d["adres"] = V("adres").TrimEnd('.');
+        d["obekty"] = V("obekt").Trim('«', '»', ' ', '"');
+        string p = V("prichina").ToLowerInvariant();
+        d["vid"] = p.Contains("исключ") || p.Contains("расторг") || p.Contains("отключ") ? "отключение" : p.Contains("ввести") || p.Contains("допуск") || p.Contains("включ") ? "включение" : "";
+        d["inzh"] = V("inzh");
+        d["nach"] = V("nach");
+        d["nach_dolzh"] = V("nach_dolzh");
+        return d;
+    }
+
+    // 03.12: шаблон старый (не заменился при обновлении) - «Наименование плательщика:», отступ у «Объект:» и всегда
+    // «К справке прилагается:» - исправить в рабочей копии, как в новом шаблоне
+    static void OldTemplate(string docx) {
+        try {
+            List<ZipEntry> entries = Zip.Read(docx);
+            bool changed = false;
+            foreach (ZipEntry e in entries) {
+                if (e.Name != "word/document.xml") continue;
+                string x = Encoding.UTF8.GetString(e.GetData()), was = x;
+                x = Regex.Replace(x, "<w:r>(?:(?!</w:r>).)*?<w:t xml:space=\"preserve\">Наименование плательщика:  </w:t></w:r>", "", RegexOptions.Singleline);
+                x = Regex.Replace(x, "<w:r>(?:(?!</w:r>).)*?<w:t xml:space=\"preserve\"> {12}</w:t></w:r>(<w:r>(?:(?!</w:r>).)*?<w:t xml:space=\"preserve\">Объект: </w:t>)", "$1", RegexOptions.Singleline);
+                x = x.Replace("К справке прилагается:", "«ПРИЛ_ЗАГ»");
+                if (x == was) continue;
+                e.SetData(new UTF8Encoding(false).GetBytes(x));
+                changed = true;
+            }
+            if (changed) Zip.Write(docx, entries);
+        } catch { }
     }
 
     public string Preview() {
