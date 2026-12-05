@@ -1421,11 +1421,14 @@ public class BsForm : Form {
         StringBuilder x = new StringBuilder();
         x.Append(Omml.P("2. Элементы схемы:", true, false));
         if (s.Tree) { TreeXml(s, x); return x.ToString() + RestXml(s); }
-        x.Append(Omml.P("Расчетный учет электроэнергии - на напряжении " + PotScheme.Uv(s.Uuch) + " кВ, " + (s.Uchet == 0 ? "счетчик прямого включения" :
+        // 05.12: без прибора учёта - потребление по расчёту установленной мощности
+        bool noPu = V("bez_pu") == "1";
+        if (noPu) x.Append(Omml.P("Прибор расчетного учета отсутствует - потребление электроэнергии определяется расчетом по установленной мощности подключаемой нагрузки.", false, true));
+        else x.Append(Omml.P("Расчетный учет электроэнергии - на напряжении " + PotScheme.Uv(s.Uuch) + " кВ, " + (s.Uchet == 0 ? "счетчик прямого включения" :
             s.Uchet == 1 ? "через трансформаторы тока (" + (s.Aron ? "неполнофазная схема подключения счетчика" : "полнофазная схема подключения счетчика") + ")" :
             "через трансформаторы тока и напряжения") + ".", false, true));
         if (s.Lines.Count > 0) {
-            x.Append(Omml.P("Линии электропередачи между точкой учета и границей балансовой принадлежности:", false, true));
+            x.Append(Omml.P(noPu ? "Линии электропередачи между электроустановкой и границей балансовой принадлежности:" : "Линии электропередачи между точкой учета и границей балансовой принадлежности:", false, true));
             bool hv = false;
             foreach (PotLine l in s.Lines) if (!l.Low) hv = true;
             List<string[]> rows = new List<string[]>();
@@ -1497,7 +1500,12 @@ public class BsForm : Form {
         x.Append(Omml.Table(new string[] { "январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь" }, mt,
             new int[] { 720, 860, 640, 720, 560, 640, 640, 760, 940, 860, 780, 860 }, 18));
         x.Append(Omml.P("* в високосный год.", false, false));
-        x.Append(Omml.P("Потребление активной энергии за расчетный месяц определяется по показаниям расчетных приборов учета электрической энергии: " + (s.Tree ? "Wа ПУi" : "Wа") + ", кВт·ч.", false, true));
+        double npw, nkwh;
+        Calc(out npw, out nkwh);
+        if (V("bez_pu") == "1")
+            x.Append(Omml.P("Потребление активной энергии за расчетный месяц определяется расчетом по установленной мощности (прибор учета отсутствует): Wа = " +
+                Math.Round(nkwh, 2).ToString("0.00", CultureInfo.InvariantCulture).Replace('.', ',') + " кВт·ч (установленная мощность " + Fmt(npw) + " кВт).", false, true));
+        else x.Append(Omml.P("Потребление активной энергии за расчетный месяц определяется по показаниям расчетных приборов учета электрической энергии: " + (s.Tree ? "Wа ПУi" : "Wа") + ", кВт·ч.", false, true));
         x.Append(Omml.P(s.WpMeter ? "Потребление реактивной энергии за расчетный месяц - по показаниям расчетных приборов учета: Wр, квар·ч."
             : "Потребление реактивной энергии за расчетный месяц при отсутствии показаний: Wр = Wа·tgφ, где tgφ = " + PotScheme.N(s.Tg) + " (таблица 6.4).", false, true));
         x.Append(Omml.P("4. Порядок расчета:", true, false));
@@ -2223,6 +2231,10 @@ public class BsForm : Form {
             string x = Encoding.UTF8.GetString(e.GetData()), was = x;
             x = x.Replace("прошу ввести в расчёты следующие приборы учета", "прошу ввести в расчёты объект по установленной мощности (прибор учёта отсутствует)");
             x = x.Replace("Данные приборов учета для производства расчетов", "Данные для производства расчетов");
+            // акт, п. 3: «...сторон от <дата> прибор учета электроэнергии, отходящая КЛ...» - без счётчика: «...сторон от <дата> КЛ ... - на балансе абонента»
+            x = x.Replace("<w:t xml:space=\"preserve\"> прибор учета электроэнергии, отходящая </w:t>", "<w:t xml:space=\"preserve\"> </w:t>");
+            // акт: строки про пломбу клеммной крышки счётчика нет
+            x = Regex.Replace(x, "<w:p[ >](?:(?!</w:p>).)*?Клемная крышка прибора учета(?:(?!</w:p>).)*</w:p>", "", RegexOptions.Singleline);
             if (x != was) { e.SetData(new UTF8Encoding(false).GetBytes(x)); changed = true; }
         }
         if (changed) Zip.Write(docx, entries);
@@ -2253,7 +2265,7 @@ public class BsForm : Form {
             DocxTemplate.Fill(cur, output, v);
             if (doc[1] == "bs_poteri.docx" && V("shema").Length > 0) PutShema(output, V("shema"));
             if (doc[1] == "bs_poteri.docx") Omml.Insert(output, "@@ПОТЕРИ@@", PoteriXml());
-            if (doc[1] == "bs_spravka.docx" && V("bez_pu") == "1") NoMeterText(output);
+            if (V("bez_pu") == "1") NoMeterText(output);
         } finally {
             foreach (string t in temps) try { File.Delete(t); } catch { }
         }
