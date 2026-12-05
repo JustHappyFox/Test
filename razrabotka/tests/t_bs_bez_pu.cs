@@ -1,0 +1,45 @@
+// Проверка 05.12: пакет юр лица без прибора учёта (светофор и т.п.) - расчёт по установленной мощности: галочка снимает акт приемки
+// и потери, справка «прибор учёта отсутствует», доп. соглашение - сумма мощностей и расчётное потребление в месяц. Данные вымышленные.
+using System; using System.Windows.Forms; using System.Reflection; using System.IO; using System.Text;
+public static class T {
+    static BindingFlags BF = BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Public;
+    static object F(object o, string n) { return o.GetType().GetField(n, BF).GetValue(o); }
+    static int bad = 0;
+    static void Has(string what, string text, string part) {
+        bool ok = text.Contains(part); if (!ok) bad++;
+        Console.WriteLine((ok ? "ОК   " : "ОШИБКА ") + what + ": " + (ok ? "«" + part + "»" : "нет «" + part + "»"));
+    }
+    static string Text(string docx) {
+        foreach (ZipEntry e in Zip.Read(docx)) if (e.Name == "word/document.xml") return System.Text.RegularExpressions.Regex.Replace(Encoding.UTF8.GetString(e.GetData()), "<[^>]+>", "");
+        return "";
+    }
+    [STAThread] public static void Main(string[] a) {
+        Application.EnableVisualStyles();
+        StartMenu m = new StartMenu(a[0], "проверка");
+        Timer t = new Timer(); t.Interval = 2000; int step = 0;
+        t.Tick += delegate {
+            step++;
+            if (step == 1) { m.OpenBs(m); return; }
+            BsForm b = (BsForm)F(m, "bs");
+            foreach (string[] x in new string[][] { new string[] { "abonent", "ООО «Тестдор»" }, new string[] { "obekt", "Устройство светофорного регулирования" },
+                    new string[] { "np_tip", "д." }, new string[] { "np", "Тестовка" }, new string[] { "pitanie", "ТП-0001" }, new string[] { "bez_pu", "1" },
+                    new string[] { "moshn", "Светофор, 3 шт.|0,09|0,33|17 ч/сут.|Без выходных\nКонтроллер|0,05|1|24 ч/сут.|Без выходных" } })
+                b.SetV(x[0], x[1]);
+            Has("акт и потери сняты", b.V("doc_akt") + "|" + b.V("doc_pot"), "|");
+            double p, k; b.Calc(out p, out k);
+            Has("мощность и расчёт", Math.Round(p, 4).ToString(System.Globalization.CultureInfo.InvariantCulture) + " / " + Math.Round(k, 2).ToString(System.Globalization.CultureInfo.InvariantCulture), "0.14 / 52");
+            string dir = b.Save(false, false);
+            Has("документов 3", Directory.GetFiles(dir, "*.docx").Length.ToString(), "3");
+            string spr = Text(Path.Combine(dir, "Справка для производства расчетов.docx")), ds = Text(Path.Combine(dir, "Доп. соглашение.docx"));
+            Has("справка: причина", spr, "объект по установленной мощности (прибор учёта отсутствует)");
+            Has("справка: ПУ", spr, "прибор учёта отсутствует");
+            Has("справка: нагрузка", spr, "Светофор, 3 шт.");
+            Has("доп. соглашение: без ПУ", ds, "без прибора учёта (расчёт по установленной мощности)");
+            Has("доп. соглашение: мощность и потребление", ds, "расчётное потребление 52,00 кВт·ч в месяц");
+            Has("без номера договора - без даты", ds, "от ____________");
+            Console.WriteLine(bad == 0 ? "ВСЁ ОК" : "ОШИБОК: " + bad);
+            t.Stop(); Environment.Exit(0);
+        };
+        t.Start(); Application.Run(m);
+    }
+}

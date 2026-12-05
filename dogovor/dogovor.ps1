@@ -28589,6 +28589,9 @@ public class BsForm : Form {
             new bool[] { true, true, false, true, true, false, true, false, false, false, false, true },
             new string[] { "ЩУЭ", null, null, "3х230/400", "5(100)", "000000,00", null, null, "-", "-", "1", "6+2" });
         pu.Name = "pu";
+        // 05.12: объект без счётчика (светофор и т.п.) - расчёт по установленной мощности (раздел «Мощность»); акт приемки ПУ и потери
+        // не нужны (галочки в «Документах» снимаются), в справке и доп. соглашении вместо счётчика - «прибор учёта отсутствует»
+        c.Grid.Row(F(null, X("bez_pu", "Без прибора учёта - расчёт по установленной мощности (нагрузка, Ки, время - в разделе «Мощность»)"), 0));
         Rows(pu);
         pu.Edited += delegate(int row, int col) {
             if (col == 0 && row < moshn.Count && (moshn.Cell(row, 0).Length == 0 || lists.Get("БС: точка учёта").Contains(moshn.Cell(row, 0)))) moshn.SetCell(row, 0, pu.Cell(row, 0));
@@ -29539,6 +29542,7 @@ public class BsForm : Form {
         else if (key.StartsWith("plomba") || key == "va_tok") Compose("plomby");
         else if (key == "inzh") Compose("inzh_fio");
         else if (key == "dog_nom") { Compose("paket"); Compose("potr"); }
+        else if (key == "bez_pu") { string on = V("bez_pu") == "1" ? "" : "1"; SetV("doc_akt", on); SetV("doc_pot", on); }
         else if (key == "shema") ShemaNote();
         else if (key == "rezhim") { string d = DOf(V("rezhim")); if (d.Length > 0) SetV("pot_d", d); }
         else if (key == "tg_vid") { foreach (string[] x in TgVidy) if (x[0] == V("tg_vid")) SetV("pot_tg", x[1]); }
@@ -30037,7 +30041,8 @@ public class BsForm : Form {
     public Dictionary<string, string> Compose(List<Dictionary<string, string>> puRows, List<Dictionary<string, string>> mRows, List<Dictionary<string, string>> lRows) {
         Dictionary<string, string> v = new Dictionary<string, string>();
         v["ДОГНОМ"] = V("dog_nom");
-        v["ДОГДАТА"] = V("dog_data");
+        // 05.12: номера договора нет (впишут) - и дату не ставить (у поля даты всегда есть значение - было бы «сегодня»)
+        v["ДОГДАТА"] = V("dog_nom").Length > 0 ? V("dog_data") : "____________";
         v["АБОНЕНТ"] = V("abonent");
         v["ТЕЛЕФОН"] = V("tel");
         v["ОБЪЕКТ"] = V("obekt_full");
@@ -30101,7 +30106,30 @@ public class BsForm : Form {
             r["ПРИМ"] = v["ПРИМ"];
             puRows.Add(r);
         }
-        if (puRows.Count > 0) v["ПУТИПНОМ1"] = puRows[0]["ПУТИП"] + (puRows[0]["ПУНОМЕР"].Length > 0 ? " № " + puRows[0]["ПУНОМЕР"] : "");
+        if (V("bez_pu") == "1") {
+            // 05.12: без счётчика - одна строка «прибор учёта отсутствует»; в доп. соглашении мощность - сумма нагрузок, режим - расчётное
+            // потребление в месяц (Σ P·Ки·ч/сут·дней; без выходных - 30,5 дня, как в расчётах проектов)
+            puRows.Clear();
+            Dictionary<string, string> r = new Dictionary<string, string>();
+            r["ПУН"] = "1";
+            r["ПУТОЧКА"] = pu.Cell(0, 0).Length > 0 && pu.Cell(0, 1).Length == 0 ? pu.Cell(0, 0) : "-";
+            r["ПУТИП"] = "прибор учёта отсутствует";
+            foreach (string k in new string[] { "ПУНОМЕР", "ПУВ", "ПУА", "ПУПОКАЗ", "ПУГОД", "ПУТТ", "ПУТН", "ПУК" }) r[k] = "-";
+            r["ПУКВ"] = "";
+            r["ПУГОДГ"] = "";
+            r["ПУТИПНОМ"] = "без прибора учёта (расчёт по установленной мощности)";
+            double p, kwh;
+            Calc(out p, out kwh);
+            r["ММОЩН"] = p > 0 ? Fmt(p) + " кВт" : "";
+            r["МРЕЖИМ"] = kwh > 0 ? "расчётное потребление " + Math.Round(kwh, 2).ToString("0.00", CultureInfo.InvariantCulture).Replace('.', ',') + " кВт·ч в месяц" : "по расчёту";
+            r["ОБЪЕКТАДРЕС"] = v["ОБЪЕКТАДРЕС"];
+            r["ТАРИФГР"] = v["ТАРИФГР"];
+            r["ТРЭТ"] = v["ТРЭТ"];
+            r["ПРИМ"] = v["ПРИМ"];
+            puRows.Add(r);
+        }
+        if (V("bez_pu") == "1") v["ПУТИПНОМ1"] = "";
+        else if (puRows.Count > 0) v["ПУТИПНОМ1"] = puRows[0]["ПУТИП"] + (puRows[0]["ПУНОМЕР"].Length > 0 ? " № " + puRows[0]["ПУНОМЕР"] : "");
         else v["ПУТИПНОМ1"] = "";
         for (int i = 0; i < moshn.Count; i++) {
             if (moshn.Empty(i) && i > 0) continue;
@@ -30133,6 +30161,23 @@ public class BsForm : Form {
         return v;
     }
 
+    // 05.12: без счётчика - сумма мощностей нагрузок, кВт, и расчётное потребление в месяц, кВт·ч: P·Ки·часов в сутки·дней
+    // (без выходных - 30,5; «N выходных» в неделю - 30,5·(7-N)/7); Ки «-» или пусто - 1
+    public void Calc(out double power, out double kwh) {
+        power = 0; kwh = 0;
+        for (int i = 0; i < moshn.Count; i++) {
+            double pw, ki, h;
+            if (!Num(moshn.Cell(i, 1).Replace("кВт", ""), out pw)) continue;
+            if (!Num(moshn.Cell(i, 2), out ki)) ki = 1;
+            Match m = Regex.Match(moshn.Cell(i, 3), @"\d+([.,]\d+)?");
+            h = m.Success && Num(m.Value, out h) ? h : 24;
+            Match w = Regex.Match(moshn.Cell(i, 4), @"(\d)");
+            double days = w.Success ? 30.5 * (7 - int.Parse(w.Value)) / 7.0 : 30.5;
+            power += pw;
+            kwh += pw * ki * h * days;
+        }
+    }
+
     // «20» -> «20 кВт»
     static string Power(string s) {
         s = s.Trim();
@@ -30146,6 +30191,20 @@ public class BsForm : Form {
         string d = days.Trim();
         if (d.Length > 0) d = char.ToLower(d[0]) + d.Substring(1);
         return (t + (t.Length > 0 && d.Length > 0 ? ", " : "") + d).Trim();
+    }
+
+    // 05.12: справка без счётчика - «прошу ввести в расчёты объект по установленной мощности (прибор учёта отсутствует)»
+    static void NoMeterText(string docx) {
+        List<ZipEntry> entries = Zip.Read(docx);
+        bool changed = false;
+        foreach (ZipEntry e in entries) {
+            if (e.Name != "word/document.xml") continue;
+            string x = Encoding.UTF8.GetString(e.GetData()), was = x;
+            x = x.Replace("прошу ввести в расчёты следующие приборы учета", "прошу ввести в расчёты объект по установленной мощности (прибор учёта отсутствует)");
+            x = x.Replace("Данные приборов учета для производства расчетов", "Данные для производства расчетов");
+            if (x != was) { e.SetData(new UTF8Encoding(false).GetBytes(x)); changed = true; }
+        }
+        if (changed) Zip.Write(docx, entries);
     }
 
     // заполнить один документ: строки таблиц (ПУ, мощность, линии) -> поля «ИМЯ_1», «ИМЯ_2»...; потери - со своей схемой
@@ -30173,6 +30232,7 @@ public class BsForm : Form {
             DocxTemplate.Fill(cur, output, v);
             if (doc[1] == "bs_poteri.docx" && V("shema").Length > 0) PutShema(output, V("shema"));
             if (doc[1] == "bs_poteri.docx") Omml.Insert(output, "@@ПОТЕРИ@@", PoteriXml());
+            if (doc[1] == "bs_spravka.docx" && V("bez_pu") == "1") NoMeterText(output);
         } finally {
             foreach (string t in temps) try { File.Delete(t); } catch { }
         }
@@ -30348,7 +30408,7 @@ public class BsForm : Form {
     }
 
     bool Filled(string key) {
-        if (key == "pu") return pu.Cell(0, 1).Length > 0 && pu.Cell(0, 2).Length > 0;
+        if (key == "pu") return V("bez_pu") == "1" || pu.Cell(0, 1).Length > 0 && pu.Cell(0, 2).Length > 0;
         if (key == "moshn") return moshn.Cell(0, 1).Length > 0;
         if (key == "linii") return linii.Cell(0, 1).Length > 0 && linii.Cell(0, 2).Length > 0;
         if (key == "shema") return V("shema").Length > 0 && File.Exists(V("shema"));
@@ -30357,8 +30417,15 @@ public class BsForm : Form {
 
     List<string> Missing() {
         List<string> m = new List<string>();
-        foreach (string[] f in fieldList) if (requiredSet.ContainsKey(f[0]) && !Filled(f[0])) m.Add(f[0]);
+        foreach (string[] f in fieldList) if (requiredSet.ContainsKey(f[0]) && !Filled(f[0]) && Needed(f[0])) m.Add(f[0]);
         return m;
+    }
+
+    // 05.12: поле нужно, только если формируется документ с ним: схема и линии - для потерь, линия в акте - для акта приемки
+    bool Needed(string key) {
+        if (key == "shema" || key == "linii") return V("doc_pot") == "1";
+        if (key == "liniya") return V("doc_akt") == "1";
+        return true;
     }
 
     string Caption(string key) {
