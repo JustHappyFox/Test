@@ -1441,7 +1441,10 @@ public class BsForm : Form {
         if (s.Lines.Count > 0) {
             x.Append(Omml.P(noPu ? "Линии электропередачи между электроустановкой и границей балансовой принадлежности:" : "Линии электропередачи между точкой учета и границей балансовой принадлежности:", false, true));
             bool hv = false;
-            foreach (PotLine l in s.Lines) if (!l.Low) hv = true;
+            int one = 0;
+            foreach (PotLine l in s.Lines) { if (!l.Low) hv = true; if (l.OnePhase) one++; }
+            // 10.12: однофазная линия 0,22 кВ - Rл = Rф + Rн (фазный и нулевой провода, ТКП формула (13)) = 2·r0·L; заголовок «r0·L» путал
+            string rh = one == 0 ? "Rл = r0·L, Ом" : one == s.Lines.Count ? "Rл = 2·r0·L, Ом" : "Rл, Ом";
             List<string[]> rows = new List<string[]>();
             foreach (PotLine l in s.Lines) {
                 if (hv) rows.Add(new string[] { l.Name, PotScheme.N(l.U), l.Kind, l.Mark, PotScheme.N(l.L), PotScheme.N(l.R0), PotScheme.N(l.R), l.X0 >= 0 ? PotScheme.N(l.X0) : "-", l.X >= 0 ? PotScheme.N(l.X) : "-", l.Q30 >= 0 ? PotScheme.N(l.Q30) : "-" });
@@ -1449,9 +1452,10 @@ public class BsForm : Form {
             }
             if (hv) x.Append(Omml.Table(new string[] { "№", "Uн, кВ", "Вид", "Марка, сечение", "L, км", "r0, Ом/км", "Rл, Ом", "x0, Ом/км", "Xл, Ом", "q30, квар/км" }, rows,
                 new int[] { 500, 700, 600, 2300, 750, 900, 950, 850, 850, 900 }));
-            else x.Append(Omml.Table(new string[] { "№", "Uн, кВ", "Вид", "Марка, сечение", "L, км", "r0, Ом/км", "Rл = r0·L, Ом" }, rows,
+            else x.Append(Omml.Table(new string[] { "№", "Uн, кВ", "Вид", "Марка, сечение", "L, км", "r0, Ом/км", rh }, rows,
                 new int[] { 600, 900, 800, 3100, 1100, 1300, 1500 }));
             x.Append(Omml.P("Удельные сопротивления - ТКП 460-2017 (33240), приложение Б, или паспортные данные.", false, true));
+            if (one > 0) x.Append(Omml.P("Однофазная линия 0,22 кВ: ток идет по фазному и нулевому проводам, Rл = Rф + Rн = 2·r0·L (провода одного сечения).", false, true));
         }
         if (s.Tr != null) {
             x.Append(Omml.P("Силовой трансформатор:", false, true));
@@ -1494,7 +1498,10 @@ public class BsForm : Form {
             x.Append(Omml.P(high ? "Высоковольтные линии электропередачи:" : "Низковольтные линии электропередачи:", false, true));
             if (high) x.Append(Omml.Table(new string[] { "№", "Uн, кВ", "Марка, сечение", "L, км", "r0, Ом/км", "Rл = r0·L, Ом", "q30, квар/км", "Энергия (от чего)" }, rows,
                 new int[] { 500, 700, 2100, 800, 900, 1100, 900, 2200 }));
-            else x.Append(Omml.Table(new string[] { "№", "Uн, кВ", "Марка, сечение", "L, км", "r0, Ом/км", "Rл = r0·L, Ом", "Энергия (от чего)" }, rows,
+            bool ph1 = false;
+            foreach (PotScheme.Node n in nodes) if (n.Line != null && n.Line.OnePhase) ph1 = true;
+            if (!high && ph1) x.Append(Omml.P("Однофазные линии 0,22 кВ: Rл = Rф + Rн = 2·r0·L (фазный и нулевой провода одного сечения).", false, true));
+            else x.Append(Omml.Table(new string[] { "№", "Uн, кВ", "Марка, сечение", "L, км", "r0, Ом/км", ph1 ? "Rл, Ом" : "Rл = r0·L, Ом", "Энергия (от чего)" }, rows,
                 new int[] { 500, 800, 2600, 900, 1000, 1200, 2200 }));
         }
         x.Append(Omml.P("Удельные сопротивления - ТКП 460-2017 (33240), приложение Б, или паспортные данные.", false, true));
