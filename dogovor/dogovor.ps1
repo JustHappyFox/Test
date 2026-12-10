@@ -29320,6 +29320,10 @@ public class BsForm : Form {
         return new string('0', a) + (b > 0 ? "," + new string('0', Math.Min(b, 4)) : "");
     }
 
+    static bool HasDigit(string s) {
+        foreach (char c in s) if (char.IsDigit(c)) return true;
+        return false;
+    }
     static bool Digits(string s) {
         if (s.Trim().Length == 0) return false;
         foreach (char c in s.Trim()) if (!char.IsDigit(c) && c != ',' && c != '.') return false;
@@ -30077,7 +30081,8 @@ public class BsForm : Form {
         Dictionary<string, string> v = new Dictionary<string, string>();
         v["ДОГНОМ"] = V("dog_nom");
         // 05.12: номера договора нет (впишут) - и дату не ставить (у поля даты всегда есть значение - было бы «сегодня»)
-        v["ДОГДАТА"] = V("dog_nom").Length > 0 ? V("dog_data") : "____________";
+        // 10.12: дата договора не введена (в поле осталась сегодняшняя по умолчанию) - пустая линия, не сегодняшняя
+        v["ДОГДАТА"] = DogDataKnown() ? V("dog_data") : "____________";
         v["АБОНЕНТ"] = V("abonent");
         v["ТЕЛЕФОН"] = V("tel");
         v["ОБЪЕКТ"] = V("obekt_full");
@@ -30126,7 +30131,8 @@ public class BsForm : Form {
             r["ПУНОМЕР"] = pu.Cell(i, 2);
             r["ПУВ"] = pu.Cell(i, 3);
             r["ПУА"] = pu.Cell(i, 4);
-            r["ПУПОКАЗ"] = Digits(pu.Cell(i, 5)) ? pu.Cell(i, 5) : Zeros(pu.Cell(i, 11));
+            // 10.12: показания по зонам («Т1 076743,06; Т2 042973,30») - как есть; пусто или без цифр - нулями по разрядности
+            r["ПУПОКАЗ"] = Digits(pu.Cell(i, 5)) || HasDigit(pu.Cell(i, 5)) ? pu.Cell(i, 5) : Zeros(pu.Cell(i, 11));
             r["ПУКВ"] = kv.Length > 0 && char.IsDigit(kv[kv.Length - 1]) ? kv + " кв." : kv;
             r["ПУГОД"] = pu.Cell(i, 7);
             r["ПУГОДГ"] = pu.Cell(i, 7).Length > 0 ? pu.Cell(i, 7) + " г." : "";
@@ -30136,7 +30142,8 @@ public class BsForm : Form {
             r["ПУТИПНОМ"] = pu.Cell(i, 1) + (pu.Cell(i, 2).Length > 0 ? "\n№ " + pu.Cell(i, 2) : "");
             int m = Math.Min(puRows.Count, moshn.Count - 1);
             r["ММОЩН"] = Power(moshn.Cell(m, 1));
-            r["МРЕЖИМ"] = Mode(moshn.Cell(m, 3), moshn.Cell(m, 4));
+            r["МРЕЖИМ"] = r["ММОЩН"].Length > 0 ? Mode(moshn.Cell(m, 3), moshn.Cell(m, 4)) : "";
+            if (r["ММОЩН"].Length > 0 && r["МРЕЖИМ"].Length > 0) r["ММОЩН"] += ",";
             r["ОБЪЕКТАДРЕС"] = v["ОБЪЕКТАДРЕС"];
             r["ТАРИФГР"] = v["ТАРИФГР"];
             r["ТРЭТ"] = v["ТРЭТ"];
@@ -30250,6 +30257,29 @@ public class BsForm : Form {
         } catch { return false; }
     }
 
+    // 10.12: доп. соглашение старого шаблона - в «№ п/п» строки ПУ стояла «1» (у всех строк), запятая после мощности - в шаблоне
+    static bool DopsoglNomer(string src, string dst) {
+        try {
+            List<ZipEntry> entries = Zip.Read(src);
+            bool changed = false;
+            foreach (ZipEntry e in entries) {
+                if (e.Name != "word/document.xml") continue;
+                string x = Encoding.UTF8.GetString(e.GetData());
+                int i = x.IndexOf("«ПУТОЧКА»");
+                if (i < 0) return false;
+                int r0 = x.LastIndexOf("<w:tr ", i), c1 = x.IndexOf("</w:tc>", r0);
+                int one = x.IndexOf("<w:t>1</w:t>", r0);
+                if (r0 < 0 || one < 0 || one > c1) return false;
+                x = x.Substring(0, one) + "<w:t>«ПУН»</w:t>" + x.Substring(one + "<w:t>1</w:t>".Length);
+                x = x.Replace("«ММОЩН»,</w:t>", "«ММОЩН»</w:t>");
+                e.SetData(new UTF8Encoding(false).GetBytes(x)); changed = true;
+            }
+            if (!changed) return false;
+            Zip.Write(dst, entries);
+            return true;
+        } catch { return false; }
+    }
+
     static bool DopsoglPokaz(string src, string dst) {
         const string Wn = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
         const int NEW = 1000;
@@ -30336,6 +30366,10 @@ public class BsForm : Form {
         if (doc[1] == "bs_dopsogl.docx" && !DocxTemplate.Fields(tpl).Contains("ПУПОКАЗ")) {
             string up = output + ".pokaz.tmp";
             if (DopsoglPokaz(tpl, up)) { temps.Add(up); tpl = up; }
+        }
+        if (doc[1] == "bs_dopsogl.docx" && !DocxTemplate.Fields(tpl).Contains("ПУН")) {
+            string up = output + ".nomer.tmp";
+            if (DopsoglNomer(tpl, up)) { temps.Add(up); tpl = up; }
         }
         if (doc[1] == "bs_naryad.docx" && !DocxTemplate.Fields(tpl).Contains("ГОДНАР")) {
             string up = output + ".god.tmp";
@@ -30545,7 +30579,13 @@ public class BsForm : Form {
     List<string> Missing() {
         List<string> m = new List<string>();
         foreach (string[] f in fieldList) if (requiredSet.ContainsKey(f[0]) && !Filled(f[0]) && Needed(f[0])) m.Add(f[0]);
+        if (V("dog_nom").Length > 0 && !DogDataKnown()) m.Add("dog_data");
         return m;
+    }
+
+    // дата договора введена: не сегодняшняя (сегодняшняя стоит в поле по умолчанию - договор от сегодня бывает редко)
+    bool DogDataKnown() {
+        return V("dog_nom").Length > 0 && V("dog_data").Length > 0 && V("dog_data") != DateTime.Today.ToString("dd.MM.yyyy");
     }
 
     // 05.12: поле нужно, только если формируется документ с ним: схема и линии - для потерь, линия в акте - для акта приемки
