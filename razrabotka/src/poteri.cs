@@ -123,7 +123,17 @@ public class PotLine {
 public class PotStep {
     public string Text = "";
     public List<string> Math = new List<string>();
-    public PotStep(string text) { Text = text; }
+    public PotStep(string text) { Text = NoRefs(text); }
+
+    // 10.12: пользователь вычеркнул в «Потерях» ссылки на пункты, таблицы и формулы ТКП («(таблица 6.5)», «(формула (7)», «(п. 6.5)») -
+    // в тексте только сами величины
+    public static string NoRefs(string t) {
+        t = System.Text.RegularExpressions.Regex.Replace(t, @"формул[аы] \(\d+\)(?:-\(\d+\))?(?:, \(\d+\))*(?:[:;,] *)?", "");
+        t = System.Text.RegularExpressions.Regex.Replace(t, @"(?:,| -)? ?таблиц[аы] \d+\.\d+", "");
+        t = System.Text.RegularExpressions.Regex.Replace(t, @" ?\(п\. [\d.]+(?: ТКП 460-2017)?\)", "");
+        t = t.Replace("( ", "(").Replace(" )", ")").Replace(" ()", "").Replace("()", "");
+        return t;
+    }
 }
 
 public class PotScheme {
@@ -187,7 +197,7 @@ public class PotScheme {
         List<PotStep> s = new List<PotStep>();
         PotStep p;
         if (!WpMeter) {
-            p = new PotStep("Потребление реактивной энергии за расчетный месяц при отсутствии показаний расчетных приборов учета (формула (7), tgφ - таблица 6.4, " + TgWhat + "), квар·ч:");
+            p = new PotStep("Потребление реактивной энергии за расчетный месяц при отсутствии показаний расчетных приборов учета (tgφ = " + N(Tg) + ", " + TgWhat + "), квар·ч:");
             p.Math.Add("W_{р}=W_{а}·tgφ=W_{а}·" + N(Tg));
             s.Add(p);
         }
@@ -504,7 +514,7 @@ public class PotScheme {
         foreach (Node n in nodes) by[n.Name] = n;
         PotStep p;
         if (!WpMeter) {
-            p = new PotStep("Потребление реактивной энергии за расчетный месяц при отсутствии показаний расчетных приборов учета (формула (7), tgφ - таблица 6.4, " + TgWhat + "), квар·ч:");
+            p = new PotStep("Потребление реактивной энергии за расчетный месяц при отсутствии показаний расчетных приборов учета (tgφ = " + N(Tg) + ", " + TgWhat + "), квар·ч:");
             p.Math.Add("W_{р ПУi}=W_{а ПУi}·tgφ=W_{а ПУi}·" + N(Tg));
             s.Add(p);
         }

@@ -490,8 +490,11 @@ public class BsForm : Form {
     void BuildCards() {
         Card c = new Card("Договор и абонент", "юр лицо: договор, наименование, телефон", 4);
         cards.Add(c);
-        c.Grid.Row(F("Договор №", T("dog_nom", "11098"), 10), F("от (дата договора)", D("dog_data"), 14),
+        c.Grid.Row(F("Договор №", T("dog_nom", "11098"), 10), F("от (дата договора)", D("dog_data"), 14), F("Карточка № (если есть)", T("kart", null), 8),
             F("Абонент (наименование юр лица)", C("abonent", "ООО «...»"), 0), F("Телефон абонента", T("tel", "+375 29 ..."), 18));
+        // 10.12: доп. соглашение - «в лице ..., действующего на основании ...» со стороны абонента (из бумаг, слово в слово); пусто - линии
+        c.Grid.Row(F("Доп. соглашение: абонент «в лице» (кого - как в бумагах)", T("ds_lico", null), 0),
+            F("«действующего на основании»", T("ds_osnov", null), 0));
         Field("dog_nom", "Договор №", c.Name); Field("dog_data", "Дата договора", c.Name); Field("abonent", "Абонент", c.Name); Field("tel", "Телефон", c.Name);
 
         c = new Card("Объект", "строка объекта из бумаг - вставьте целиком: наименование, адрес и код разойдутся по полям сами", 4);
@@ -613,6 +616,8 @@ public class BsForm : Form {
         // 05.12: объект без счётчика (светофор и т.п.) - расчёт по установленной мощности (раздел «Мощность»); в справке и доп. соглашении
         // вместо счётчика - «прибор учёта отсутствует». 10.12: пакет всегда целиком (все 5 документов) - галочки документов не трогает
         c.Grid.Row(F(null, X("bez_pu", "Без прибора учёта - расчёт по установленной мощности (нагрузка, Ки, время - в разделе «Мощность»)"), 0));
+        // 10.12: в доп. соглашении «Место установки» бывает не как «точка учёта» акта (светофор: точка - «Контроллер», место - «РУ-0,4 кВ»)
+        c.Grid.Row(F("Место установки в доп. соглашении (пусто - как точка учёта)", T("ds_mesto", null), 0));
         Rows(pu);
         pu.Edited += delegate(int row, int col) {
             if (col == 0 && row < moshn.Count && (moshn.Cell(row, 0).Length == 0 || lists.Get("БС: точка учёта").Contains(moshn.Cell(row, 0)))) moshn.SetCell(row, 0, pu.Cell(row, 0));
@@ -1468,7 +1473,7 @@ public class BsForm : Form {
         else uch += "; прямого включения";
         if (tt.Count > 0) uch += ", " + (s.Aron ? "неполнофазная схема подключения счетчика" : "полнофазная схема подключения счетчика");
         x.Append(Omml.P(uch + ").", false, true));
-        x.Append(Omml.P("Энергия элемента схемы - по приборам учета за ним и по элементам, которые питаются через него (п. 4.12 ТКП 460-2017).", false, true));
+        x.Append(Omml.P("Энергия элемента схемы - по приборам учета за ним и по элементам, которые питаются через него.", false, true));
         List<string[]> tr = new List<string[]>();
         foreach (PotScheme.Node n in nodes)
             if (n.Tr != null) tr.Add(new string[] { n.Name, n.Tr.Type, PotScheme.N(n.Tr.Unt), PotScheme.N(n.Tr.R), PotScheme.N(n.Tr.X), PotScheme.N(n.Tr.DP), PotScheme.N(n.Tr.DQ), PotScheme.OtText(n) });
@@ -1499,7 +1504,7 @@ public class BsForm : Form {
     string RestXml(PotScheme s) {
         StringBuilder x = new StringBuilder();
         x.Append(Omml.P("3. Сведения для расчета:", true, false));
-        x.Append(Omml.P("Режим работы объектов: " + s.Rezhim + ", дисперсионный коэффициент d = " + PotScheme.N(s.D) + " (таблица 6.5).", false, true));
+        x.Append(Omml.P("Режим работы объектов: " + s.Rezhim + ", дисперсионный коэффициент d = " + PotScheme.N(s.D) + ".", false, true));
         x.Append(Omml.P("Время работы в расчетном месяце T (ч) принимается по таблице:", false, true));
         List<string[]> mt = new List<string[]>();
         mt.Add(new string[] { "744", "672 / 696*", "744", "720", "744", "720", "744", "744", "720", "744", "720", "744" });
@@ -1508,12 +1513,10 @@ public class BsForm : Form {
         x.Append(Omml.P("* в високосный год.", false, false));
         double npw, nkwh;
         Calc(out npw, out nkwh);
-        if (V("bez_pu") == "1")
-            x.Append(Omml.P("Потребление активной энергии за расчетный месяц определяется расчетом по установленной мощности (прибор учета отсутствует): Wа = " +
-                Math.Round(nkwh, 2).ToString("0.00", CultureInfo.InvariantCulture).Replace('.', ',') + " кВт·ч (установленная мощность " + Fmt(npw) + " кВт).", false, true));
-        else x.Append(Omml.P("Потребление активной энергии за расчетный месяц определяется по показаниям расчетных приборов учета электрической энергии: " + (s.Tree ? "Wа ПУi" : "Wа") + ", кВт·ч.", false, true));
+        // 10.12: без ПУ строку «Wа = ... кВт·ч (установленная мощность ...)» пользователь вычеркнул - её нет
+        if (V("bez_pu") != "1") x.Append(Omml.P("Потребление активной энергии за расчетный месяц определяется по показаниям расчетных приборов учета электрической энергии: " + (s.Tree ? "Wа ПУi" : "Wа") + ", кВт·ч.", false, true));
         x.Append(Omml.P(s.WpMeter ? "Потребление реактивной энергии за расчетный месяц - по показаниям расчетных приборов учета: Wр, квар·ч."
-            : "Потребление реактивной энергии за расчетный месяц при отсутствии показаний: Wр = Wа·tgφ, где tgφ = " + PotScheme.N(s.Tg) + " (таблица 6.4).", false, true));
+            : "Потребление реактивной энергии за расчетный месяц при отсутствии показаний: Wр = Wа·tgφ, где tgφ = " + PotScheme.N(s.Tg) + ".", false, true));
         x.Append(Omml.P("4. Порядок расчета:", true, false));
         int n = 0;
         foreach (PotStep p in s.Steps()) {
@@ -1577,6 +1580,7 @@ public class BsForm : Form {
         else if (key.StartsWith("plomba") || key == "va_tok") Compose("plomby");
         else if (key == "inzh") Compose("inzh_fio");
         else if (key == "dog_nom") { Compose("paket"); Compose("potr"); }
+        else if (key == "kart") Compose("potr");
         else if (key == "shema") ShemaNote();
         else if (key == "rezhim") { string d = DOf(V("rezhim")); if (d.Length > 0) SetV("pot_d", d); }
         else if (key == "tg_vid") { foreach (string[] x in TgVidy) if (x[0] == V("tg_vid")) SetV("pot_tg", x[1]); }
@@ -1643,7 +1647,9 @@ public class BsForm : Form {
                 return V("obekt").Length == 0 ? "" : V("obekt") + (V("adres").Length > 0 ? " по адресу: " + V("adres") + "." : "") + (V("kod").Length > 0 ? " (" + V("kod") + ")" : "");
             case "potr":
                 // 03.12: в наряде после названия - договор, телефон - после адреса
-                return V("abonent").Length == 0 ? "" : V("abonent") + (V("dog_nom").Length > 0 ? " (дог. " + V("dog_nom") + ")" : "");
+                return V("abonent").Length == 0 ? "" : V("abonent") + (V("dog_nom").Length > 0 || V("kart").Length > 0 ? " (" +
+                    (V("dog_nom").Length > 0 ? "дог. " + V("dog_nom") : "") + (V("dog_nom").Length > 0 && V("kart").Length > 0 ? ", " : "") +
+                    (V("kart").Length > 0 ? "карт. " + V("kart") : "") + ")" : "");
             case "minus":
                 return V("minus_x").Length == 0 && V("minus_y").Length == 0 ? "" : "Данные прибора учёта № " + V("minus_x") + " минусуются от данных прибора учёта № " + V("minus_y") + ".";
             case "plomby": return SealsText();
@@ -2089,6 +2095,12 @@ public class BsForm : Form {
         v["АДРЕСКР"] = V("adres_kr");
         v["АДРЕСНАР"] = V("adres_kr") + (V("selsovet").Length > 0 ? " (" + Ss(V("selsovet")) + ")" : "") + (V("tel").Length > 0 ? ", тел. " + V("tel") : "");
         v["ПИТАНИЕ"] = V("pitanie");
+        // 10.12: строка «Абонент:» - сначала номер договора и карточка (если есть), потом наименование: «дог. 11041, карт. 26, ООО «...»»
+        List<string> ab = new List<string>();
+        if (V("dog_nom").Length > 0) ab.Add("дог. " + V("dog_nom"));
+        if (V("kart").Length > 0) ab.Add("карт. " + V("kart"));
+        if (V("abonent").Length > 0) ab.Add(V("abonent"));
+        v["АБОНЕНТДОГ"] = string.Join(", ", ab.ToArray());
         v["ДАТАРАЗГР"] = V("data_razgr");
         v["ЛИНИЯ"] = V("liniya");
         v["АКТДОП"] = V("akt_dop").Length > 0 ? " " + V("akt_dop") : "";
@@ -2152,16 +2164,17 @@ public class BsForm : Form {
             Dictionary<string, string> r = new Dictionary<string, string>();
             r["ПУН"] = "1";
             r["ПУТОЧКА"] = pu.Cell(0, 0).Length > 0 && pu.Cell(0, 1).Length == 0 ? pu.Cell(0, 0) : "-";
-            r["ПУТИП"] = "прибор учёта отсутствует";
+            r["ПУТИП"] = "без ПУ";
             foreach (string k in new string[] { "ПУНОМЕР", "ПУВ", "ПУА", "ПУПОКАЗ", "ПУГОД", "ПУТТ", "ПУТН", "ПУК" }) r[k] = "-";
             r["ПУКВ"] = "";
             r["ПУГОДГ"] = "";
-            r["ПУТИПНОМ"] = "без прибора учёта (расчёт по установленной мощности)";
+            r["ПУТИПНОМ"] = "без ПУ";
             double p, kwh;
             Calc(out p, out kwh);
             double rz;
             r["ММОЩН"] = Num(V("razr_moshn").Replace("кВт", ""), out rz) && rz > 0 ? Fmt(rz) + " кВт" : p > 0 ? Fmt(p) + " кВт" : "";
-            r["МРЕЖИМ"] = kwh > 0 ? "расчётное потребление " + Math.Round(kwh, 2).ToString("0.00", CultureInfo.InvariantCulture).Replace('.', ',') + " кВт·ч в месяц" : "по расчёту";
+            // 10.12: разрешённая мощность - «1,5 кВт по т.ч.у.» (расчётное потребление пользователь вычеркнул)
+            r["МРЕЖИМ"] = rz > 0 ? "по т.ч.у." : kwh > 0 ? "расчётное потребление " + Math.Round(kwh, 2).ToString("0.00", CultureInfo.InvariantCulture).Replace('.', ',') + " кВт·ч в месяц" : "по расчёту";
             r["ОБЪЕКТАДРЕС"] = v["ОБЪЕКТАДРЕС"];
             r["ТАРИФГР"] = v["ТАРИФГР"];
             r["ТРЭТ"] = v["ТРЭТ"];
@@ -2177,7 +2190,7 @@ public class BsForm : Form {
             r["МН"] = (mRows.Count + 1).ToString();
             r["МНАГР"] = moshn.Cell(i, 0);
             r["ММОЩН"] = Power(moshn.Cell(i, 1));
-            r["МКИ"] = moshn.Cell(i, 2);
+            r["МКИ"] = "-";                    // 10.12: коэффициент использования в таблицу не ставят никогда - прочерк
             r["МВРЕМЯ"] = moshn.Cell(i, 3);
             r["МВЫХ"] = moshn.Cell(i, 4);
             mRows.Add(r);
@@ -2251,6 +2264,45 @@ public class BsForm : Form {
             return true;
         } catch { return false; }
     }
+
+    // 10.12: в строке «Абонент: «АБОНЕНТ»» (акт, доп. соглашение, справка, потери) - поле «АБОНЕНТДОГ» (договор, карточка, наименование);
+    // в преамбуле доп. соглашения («... и «АБОНЕНТ», именуемое...») остаётся одно наименование. Старый шаблон правится в рабочей копии
+    static readonly Regex AbonRx = new Regex("(Абонент(?:</w:t>(?:(?!</w:p>).)*?<w:t(?: [^>]*)?>)?:(?:(?!</w:p>).)*?)«АБОНЕНТ»", RegexOptions.Singleline);
+    static bool AbonentDog(string src, string dst) {
+        try {
+            List<ZipEntry> entries = Zip.Read(src);
+            bool changed = false;
+            foreach (ZipEntry e in entries) {
+                if (e.Name != "word/document.xml") continue;
+                string x = Encoding.UTF8.GetString(e.GetData());
+                string y = AbonRx.Replace(x, "$1«АБОНЕНТДОГ»");
+                if (y != x) { e.SetData(new UTF8Encoding(false).GetBytes(y)); changed = true; }
+            }
+            if (!changed) return false;
+            Zip.Write(dst, entries);
+            return true;
+        } catch { return false; }
+    }
+
+    // 10.12: доп. соглашение - линии «в лице ____,» и «действующего на основании ____» заменяются текстом из формы
+    static void DopsoglLico(string docx, string lico, string osnov) {
+        List<ZipEntry> entries = Zip.Read(docx);
+        bool changed = false;
+        string under = "((?:<w:r(?: [^>]*)?>(?:<w:rPr>(?:(?!</w:rPr>).)*</w:rPr>)?<w:t>_+</w:t></w:r>)*)";
+        foreach (ZipEntry e in entries) {
+            if (e.Name != "word/document.xml") continue;
+            string x = Encoding.UTF8.GetString(e.GetData()), was = x;
+            if (lico.Length > 0)
+                x = new Regex("<w:t>в лице_+</w:t></w:r>" + under, RegexOptions.Singleline).Replace(x, "<w:t xml:space=\"preserve\">в лице " + Esc(lico) + "</w:t></w:r>", 1);
+            if (osnov.Length > 0)
+                x = new Regex("<w:t xml:space=\"preserve\"> действующего на основании_+</w:t></w:r>" + under, RegexOptions.Singleline)
+                    .Replace(x, "<w:t xml:space=\"preserve\"> действующего на основании " + Esc(osnov) + "</w:t></w:r>", 1);
+            if (x != was) { e.SetData(new UTF8Encoding(false).GetBytes(x)); changed = true; }
+        }
+        if (changed) Zip.Write(docx, entries);
+    }
+
+    static string Esc(string s) { return s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;"); }
 
     // 10.12: доп. соглашение старого шаблона - в «№ п/п» строки ПУ стояла «1» (у всех строк), запятая после мощности - в шаблоне
     static bool DopsoglNomer(string src, string dst) {
@@ -2366,6 +2418,12 @@ public class BsForm : Form {
             string up = output + ".nomer.tmp";
             if (DopsoglNomer(tpl, up)) { temps.Add(up); tpl = up; }
         }
+        if (!DocxTemplate.Fields(tpl).Contains("АБОНЕНТДОГ")) {
+            string up = output + ".abon.tmp";
+            if (AbonentDog(tpl, up)) { temps.Add(up); tpl = up; }
+        }
+        if (doc[1] == "bs_dopsogl.docx" && V("ds_mesto").Length > 0)
+            foreach (Dictionary<string, string> r in puRows) r["ПУТОЧКА"] = V("ds_mesto");
         if (doc[1] == "bs_naryad.docx" && !DocxTemplate.Fields(tpl).Contains("ГОДНАР")) {
             string up = output + ".god.tmp";
             if (NaryadGod(tpl, up)) { temps.Add(up); tpl = up; }
@@ -2389,6 +2447,7 @@ public class BsForm : Form {
             if (doc[1] == "bs_poteri.docx" && V("shema").Length > 0) PutShema(output, V("shema"));
             if (doc[1] == "bs_poteri.docx") Omml.Insert(output, "@@ПОТЕРИ@@", PoteriXml());
             if (V("bez_pu") == "1") NoMeterText(output);
+            if (doc[1] == "bs_dopsogl.docx" && (V("ds_lico").Length > 0 || V("ds_osnov").Length > 0)) DopsoglLico(output, V("ds_lico"), V("ds_osnov"));
         } finally {
             foreach (string t in temps) try { File.Delete(t); } catch { }
         }
