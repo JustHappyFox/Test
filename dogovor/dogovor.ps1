@@ -30201,6 +30201,64 @@ public class BsForm : Form {
         return (t + (t.Length > 0 && d.Length > 0 ? ", " : "") + d).Trim();
     }
 
+    // 10.12: доп. соглашение старого шаблона - вставить столбец «Показания» (поле «ПУПОКАЗ») перед «ТРЭТ»; ширина - у «Тарифной группы»
+    static bool DopsoglPokaz(string src, string dst) {
+        const string Wn = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        const int NEW = 1000;
+        try {
+            List<ZipEntry> entries = Zip.Read(src);
+            foreach (ZipEntry e in entries) {
+                if (e.Name != "word/document.xml") continue;
+                XmlDocument d = new XmlDocument();
+                d.PreserveWhitespace = true;
+                using (MemoryStream ms = new MemoryStream(e.GetData())) d.Load(ms);
+                XmlNamespaceManager ns = new XmlNamespaceManager(d.NameTable);
+                ns.AddNamespace("w", Wn);
+                XmlNode tbl = null;
+                foreach (XmlNode t in d.SelectNodes("//w:tbl", ns)) if (t.InnerText.Contains("ТРЭТ") && t.InnerText.Contains("Тарифная группа")) { tbl = t; break; }
+                if (tbl == null) return false;
+                XmlNodeList cols = tbl.SelectNodes("w:tblGrid/w:gridCol", ns);
+                if (cols.Count != 11) return false;
+                XmlElement tgc = (XmlElement)cols[8];
+                tgc.SetAttribute("w", Wn, (int.Parse(tgc.GetAttribute("w", Wn)) - NEW).ToString());
+                XmlElement nc = (XmlElement)cols[9].CloneNode(true);
+                nc.SetAttribute("w", Wn, NEW.ToString());
+                cols[9].ParentNode.InsertBefore(nc, cols[9]);
+                int ri = 0;
+                foreach (XmlNode tr in tbl.SelectNodes("w:tr", ns)) {
+                    XmlNodeList tcs = tr.SelectNodes("w:tc", ns);
+                    if (tcs.Count == 2) {
+                        XmlElement gs = (XmlElement)tcs[1].SelectSingleNode("w:tcPr/w:gridSpan", ns);
+                        if (gs != null) gs.SetAttribute("val", Wn, (int.Parse(gs.GetAttribute("val", Wn)) + 1).ToString());
+                        ri++;
+                        continue;
+                    }
+                    XmlNode trt = tcs[tcs.Count - 2], tg = tcs[tcs.Count - 3];
+                    XmlElement tgw = (XmlElement)tg.SelectSingleNode("w:tcPr/w:tcW", ns);
+                    tgw.SetAttribute("w", Wn, (int.Parse(tgw.GetAttribute("w", Wn)) - NEW).ToString());
+                    XmlNode c = trt.CloneNode(true);
+                    ((XmlElement)c.SelectSingleNode("w:tcPr/w:tcW", ns)).SetAttribute("w", Wn, NEW.ToString());
+                    XmlNodeList ts = c.SelectNodes(".//w:t", ns);
+                    string was = trt.InnerText.Trim();
+                    if (ts.Count > 0 && (was == "ТРЭТ" || was == "«ТРЭТ»")) {
+                        ts[0].InnerText = was == "ТРЭТ" ? "Показания" : "«ПУПОКАЗ»";
+                        for (int k = 1; k < ts.Count; k++) ts[k].InnerText = "";
+                    }
+                    trt.ParentNode.InsertBefore(c, trt);
+                    ri++;
+                }
+                using (MemoryStream ms = new MemoryStream()) {
+                    XmlWriterSettings ws = new XmlWriterSettings();
+                    ws.Encoding = new UTF8Encoding(false);
+                    using (XmlWriter xw = XmlWriter.Create(ms, ws)) d.Save(xw);
+                    e.SetData(ms.ToArray());
+                }
+            }
+            Zip.Write(dst, entries);
+            return true;
+        } catch { return false; }
+    }
+
     // 05.12: справка без счётчика - «прошу ввести в расчёты объект по установленной мощности (прибор учёта отсутствует)»
     static void NoMeterText(string docx) {
         List<ZipEntry> entries = Zip.Read(docx);
@@ -30210,7 +30268,7 @@ public class BsForm : Form {
             string x = Encoding.UTF8.GetString(e.GetData()), was = x;
             x = x.Replace("прошу ввести в расчёты следующие приборы учета", "прошу ввести в расчёты объект по установленной мощности (прибор учёта отсутствует)");
             x = x.Replace("Данные приборов учета для производства расчетов", "Данные для производства расчетов");
-            // акт, п. 3: «...сторон от <дата> прибор учета электроэнергии, отходящая КЛ...» - без счётчика: «...на балансе абонента находится КЛ...»
+            // акт, п. 3: «...сторон от <дата> прибор учета электроэнергии, отходящая КЛ...» - без счётчика: «...сторон от <дата> КЛ ... - на балансе абонента»
             x = x.Replace("<w:t xml:space=\"preserve\"> прибор учета электроэнергии, отходящая </w:t>", "<w:t xml:space=\"preserve\"> </w:t>");
             // акт: строки про пломбу клеммной крышки счётчика нет
             x = Regex.Replace(x, "<w:p[ >](?:(?!</w:p>).)*?Клемная крышка прибора учета(?:(?!</w:p>).)*</w:p>", "", RegexOptions.Singleline);
@@ -30225,9 +30283,14 @@ public class BsForm : Form {
         if (!File.Exists(tpl)) throw new FileNotFoundException("Нет шаблона " + doc[1] + " рядом с программой");
         List<Dictionary<string, string>> puRows = new List<Dictionary<string, string>>(), mRows = new List<Dictionary<string, string>>(), lRows = new List<Dictionary<string, string>>();
         Dictionary<string, string> v = Compose(puRows, mRows, lRows);
+        List<string> temps = new List<string>();
+        // 10.12: доп. соглашение - столбец «Показания» перед «ТРЭТ»; шаблон старый (не заменился) - добавить в рабочей копии
+        if (doc[1] == "bs_dopsogl.docx" && !DocxTemplate.Fields(tpl).Contains("ПУПОКАЗ")) {
+            string up = output + ".pokaz.tmp";
+            if (DopsoglPokaz(tpl, up)) { temps.Add(up); tpl = up; }
+        }
         List<string> fields = DocxTemplate.Fields(tpl);
         string cur = tpl;
-        List<string> temps = new List<string>();
         try {
             string[][] tables = { new string[] { "ПУТОЧКА", "pu" }, new string[] { "МНАГР", "m" }, new string[] { "ЛМАРКА", "l" } };
             foreach (string[] t in tables) {
