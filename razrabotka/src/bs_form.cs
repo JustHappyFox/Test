@@ -1654,9 +1654,7 @@ public class BsForm : Form {
                 return V("obekt").Length == 0 ? "" : V("obekt") + (V("adres").Length > 0 ? " по адресу: " + V("adres") + "." : "") + (V("kod").Length > 0 ? " (" + V("kod") + ")" : "");
             case "potr":
                 // 03.12: в наряде после названия - договор, телефон - после адреса
-                return V("abonent").Length == 0 ? "" : V("abonent") + (V("dog_nom").Length > 0 || V("kart").Length > 0 ? " (" +
-                    (V("dog_nom").Length > 0 ? "дог. " + V("dog_nom") : "") + (V("dog_nom").Length > 0 && V("kart").Length > 0 ? ", " : "") +
-                    (V("kart").Length > 0 ? "карт. " + V("kart") : "") + ")" : "");
+                return V("abonent").Length == 0 ? "" : V("abonent") + (DogKart().Length > 0 ? " (" + DogKart() + ")" : "");
             case "minus":
                 return V("minus_x").Length == 0 && V("minus_y").Length == 0 ? "" : "Данные прибора учёта № " + V("minus_x") + " минусуются от данных прибора учёта № " + V("minus_y") + ".";
             case "plomby": return SealsText();
@@ -2102,10 +2100,9 @@ public class BsForm : Form {
         v["АДРЕСКР"] = V("adres_kr");
         v["АДРЕСНАР"] = V("adres_kr") + (V("selsovet").Length > 0 ? " (" + Ss(V("selsovet")) + ")" : "") + (V("tel").Length > 0 ? ", тел. " + V("tel") : "");
         v["ПИТАНИЕ"] = V("pitanie");
-        // 10.12: строка «Абонент:» - сначала номер договора и карточка (если есть), потом наименование: «дог. 11041, карт. 26, ООО «...»»
+        // 10.12: строка «Абонент:» - сначала договор и карточка, потом наименование: «дог. 11041/26, ООО «...»»; карточки нет - «дог. 11041»
         List<string> ab = new List<string>();
-        if (V("dog_nom").Length > 0) ab.Add("дог. " + V("dog_nom"));
-        if (V("kart").Length > 0) ab.Add("карт. " + V("kart"));
+        if (DogKart().Length > 0) ab.Add(DogKart());
         if (V("abonent").Length > 0) ab.Add(V("abonent"));
         v["АБОНЕНТДОГ"] = string.Join(", ", ab.ToArray());
         v["ДАТАРАЗГР"] = V("data_razgr");
@@ -2270,6 +2267,13 @@ public class BsForm : Form {
             Zip.Write(dst, entries);
             return true;
         } catch { return false; }
+    }
+
+    // 10.12: «дог. 11041/26» (договор/карточка), без карточки - «дог. 11041»
+    string DogKart() {
+        string d = V("dog_nom"), k = V("kart");
+        if (d.Length == 0) return k.Length > 0 ? "карт. " + k : "";
+        return "дог. " + d + (k.Length > 0 ? "/" + k : "");
     }
 
     // 10.12 (правка пользователя по справке): без «Наименование плательщика:» - сразу «Абонент: ...»; «Адрес: ...» - с двоеточием
