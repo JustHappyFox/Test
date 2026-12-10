@@ -20418,7 +20418,23 @@ public class SpravkaForm : Form {
     string savedFile, savedId;
     CheckBox withNaryad;                  // после сохранения - наряд на подключение по этой справке
     CheckBox withUdal;                    // после сохранения - справка в расчетную группу (удаление ПУ из юр)
-    public Dictionary<string, string> JurInfo;   // справка из «Перевода из юр в физ» - данные юр лица (договор, карточка...) для удаления
+    // справка из «Перевода из юр в физ» - данные юр лица (договор, карточка...) для удаления; 10.12: и строкой в шапке окна -
+    // «по ним в основной базе найти показания»
+    Dictionary<string, string> jurInfo;
+    public Dictionary<string, string> JurInfo { get { return jurInfo; } set { jurInfo = value; ShowJur(); } }
+    readonly Label jurLine = new Label();
+    Panel headPanel;
+
+    void ShowJur() {
+        string kp = "", nab = "", name = "";
+        if (jurInfo != null) { jurInfo.TryGetValue("kp", out kp); jurInfo.TryGetValue("nab", out nab); jurInfo.TryGetValue("dog_name", out name); }
+        kp = kp ?? ""; nab = nab ?? ""; name = name ?? "";
+        bool on = kp.Length > 0 || nab.Length > 0;
+        jurLine.Text = on ? "Из юр базы: договор " + (kp.Length > 0 ? kp : "?") + ", карточка " + (nab.Length > 0 ? nab : "?") + (name.Length > 0 ? " - " + name : "") +
+            "  (по ним - показания в основной базе)" : "";
+        jurLine.Visible = on;
+        if (headPanel != null) headPanel.Height = on ? 94 : 74;
+    }
     NaryadForm ownNaryad;
 
     // строки под таблицей, которые можно отключить галочкой: галочка -> поля этой строки
@@ -21134,8 +21150,16 @@ public class SpravkaForm : Form {
         headSub.ForeColor = St.Hint;
         headSub.AutoSize = true;
         headSub.Location = new Point(30, 46);
+        // 10.12: справка из перевода из юр в физ - договор и карточка юр лица (найти по ним показания в основной базе)
+        jurLine.Font = St.Bold;
+        jurLine.ForeColor = St.Link;
+        jurLine.AutoSize = true;
+        jurLine.Location = new Point(30, 66);
+        jurLine.Visible = false;
         p.Controls.Add(head);
         p.Controls.Add(headSub);
+        p.Controls.Add(jurLine);
+        headPanel = p;
         return p;
     }
 
