@@ -2265,6 +2265,27 @@ public class BsForm : Form {
         } catch { return false; }
     }
 
+    // 10.12 (правка пользователя по справке): без «Наименование плательщика:» - сразу «Абонент: ...»; «Адрес: ...» - с двоеточием
+    // (справка, акт, потери). Старый шаблон правится в рабочей копии
+    static readonly Regex[] WordsRx = { new Regex("<w:t xml:space=\"preserve\">Наименование плательщика: *</w:t>"),
+        new Regex("(<w:t(?: xml:space=\"preserve\")?>)Адрес «АДРЕС»"), new Regex("<w:t>Адрес</w:t>(</w:r>(?:(?!</w:p>).){0,400}?«АДРЕС»)", RegexOptions.Singleline) };
+    static readonly string[] WordsTo = { "<w:t xml:space=\"preserve\"></w:t>", "$1Адрес: «АДРЕС»", "<w:t>Адрес:</w:t>$1" };
+    static bool TplWords(string src, string dst) {
+        try {
+            List<ZipEntry> entries = Zip.Read(src);
+            bool changed = false;
+            foreach (ZipEntry e in entries) {
+                if (e.Name != "word/document.xml") continue;
+                string x = Encoding.UTF8.GetString(e.GetData()), y = x;
+                for (int i = 0; i < WordsRx.Length; i++) y = WordsRx[i].Replace(y, WordsTo[i]);
+                if (y != x) { e.SetData(new UTF8Encoding(false).GetBytes(y)); changed = true; }
+            }
+            if (!changed) return false;
+            Zip.Write(dst, entries);
+            return true;
+        } catch { return false; }
+    }
+
     // 10.12: в строке «Абонент: «АБОНЕНТ»» (акт, доп. соглашение, справка, потери) - поле «АБОНЕНТДОГ» (договор, карточка, наименование);
     // в преамбуле доп. соглашения («... и «АБОНЕНТ», именуемое...») остаётся одно наименование. Старый шаблон правится в рабочей копии
     static readonly Regex AbonRx = new Regex("(Абонент(?:</w:t>(?:(?!</w:p>).)*?<w:t(?: [^>]*)?>)?:(?:(?!</w:p>).)*?)«АБОНЕНТ»", RegexOptions.Singleline);
@@ -2417,6 +2438,10 @@ public class BsForm : Form {
         if (doc[1] == "bs_dopsogl.docx" && !DocxTemplate.Fields(tpl).Contains("ПУН")) {
             string up = output + ".nomer.tmp";
             if (DopsoglNomer(tpl, up)) { temps.Add(up); tpl = up; }
+        }
+        {
+            string up = output + ".words.tmp";
+            if (TplWords(tpl, up)) { temps.Add(up); tpl = up; }
         }
         if (!DocxTemplate.Fields(tpl).Contains("АБОНЕНТДОГ")) {
             string up = output + ".abon.tmp";
