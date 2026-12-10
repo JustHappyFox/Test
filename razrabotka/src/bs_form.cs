@@ -610,8 +610,8 @@ public class BsForm : Form {
             new bool[] { true, true, false, true, true, false, true, false, false, false, false, true },
             new string[] { "ЩУЭ", null, null, "3х230/400", "5(100)", "000000,00", null, null, "-", "-", "1", "6+2" });
         pu.Name = "pu";
-        // 05.12: объект без счётчика (светофор и т.п.) - расчёт по установленной мощности (раздел «Мощность»); акт приемки ПУ и потери
-        // не нужны (галочки в «Документах» снимаются), в справке и доп. соглашении вместо счётчика - «прибор учёта отсутствует»
+        // 05.12: объект без счётчика (светофор и т.п.) - расчёт по установленной мощности (раздел «Мощность»); в справке и доп. соглашении
+        // вместо счётчика - «прибор учёта отсутствует». 10.12: пакет всегда целиком (все 5 документов) - галочки документов не трогает
         c.Grid.Row(F(null, X("bez_pu", "Без прибора учёта - расчёт по установленной мощности (нагрузка, Ки, время - в разделе «Мощность»)"), 0));
         Rows(pu);
         pu.Edited += delegate(int row, int col) {
@@ -636,6 +636,8 @@ public class BsForm : Form {
         moshn.Name = "moshn";
         Rows(moshn);
         c.Grid.Row(F(null, moshn, 0));
+        // 10.12: без счётчика - в доп. соглашении «всегда указывается разрешённая» мощность (по ТУ / акту разграничения)
+        c.Grid.Row(F("Разрешённая мощность, кВт (без счётчика - в доп. соглашение)", T("razr_moshn", "1,5"), 24));
         Field("moshn", "Мощность", c.Name);
 
         c = new Card("Пломбы", "в акт («Клемная крышка ... опломбирована пломбой ...») и в отчёт пломб", 4);
@@ -1571,7 +1573,6 @@ public class BsForm : Form {
         else if (key.StartsWith("plomba") || key == "va_tok") Compose("plomby");
         else if (key == "inzh") Compose("inzh_fio");
         else if (key == "dog_nom") { Compose("paket"); Compose("potr"); }
-        else if (key == "bez_pu") { string on = V("bez_pu") == "1" ? "" : "1"; SetV("doc_akt", on); SetV("doc_pot", on); }
         else if (key == "shema") ShemaNote();
         else if (key == "rezhim") { string d = DOf(V("rezhim")); if (d.Length > 0) SetV("pot_d", d); }
         else if (key == "tg_vid") { foreach (string[] x in TgVidy) if (x[0] == V("tg_vid")) SetV("pot_tg", x[1]); }
@@ -2149,7 +2150,8 @@ public class BsForm : Form {
             r["ПУТИПНОМ"] = "без прибора учёта (расчёт по установленной мощности)";
             double p, kwh;
             Calc(out p, out kwh);
-            r["ММОЩН"] = p > 0 ? Fmt(p) + " кВт" : "";
+            double rz;
+            r["ММОЩН"] = Num(V("razr_moshn").Replace("кВт", ""), out rz) && rz > 0 ? Fmt(rz) + " кВт" : p > 0 ? Fmt(p) + " кВт" : "";
             r["МРЕЖИМ"] = kwh > 0 ? "расчётное потребление " + Math.Round(kwh, 2).ToString("0.00", CultureInfo.InvariantCulture).Replace('.', ',') + " кВт·ч в месяц" : "по расчёту";
             r["ОБЪЕКТАДРЕС"] = v["ОБЪЕКТАДРЕС"];
             r["ТАРИФГР"] = v["ТАРИФГР"];

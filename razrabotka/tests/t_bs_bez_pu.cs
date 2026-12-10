@@ -25,7 +25,8 @@ public static class T {
                     new string[] { "np_tip", "д." }, new string[] { "np", "Тестовка" }, new string[] { "pitanie", "ТП-0001" }, new string[] { "bez_pu", "1" },
                     new string[] { "moshn", "Светофор, 3 шт.|0,09|0,33|17 ч/сут.|Без выходных\nКонтроллер|0,05|1|24 ч/сут.|Без выходных" } })
                 b.SetV(x[0], x[1]);
-            Has("акт и потери сняты", b.V("doc_akt") + "|" + b.V("doc_pot"), "|");
+            Has("10.12: документы все (галочки не снимаются)", b.V("doc_akt") + "|" + b.V("doc_pot"), "1|1");
+            b.SetV("doc_akt", ""); b.SetV("doc_pot", "");
             double p, k; b.Calc(out p, out k);
             Has("мощность и расчёт", Math.Round(p, 4).ToString(System.Globalization.CultureInfo.InvariantCulture) + " / " + Math.Round(k, 2).ToString(System.Globalization.CultureInfo.InvariantCulture), "0.14 / 52");
             string dir = b.Save(false, false);
@@ -36,9 +37,10 @@ public static class T {
             Has("справка: нагрузка", spr, "Светофор, 3 шт.");
             Has("доп. соглашение: без ПУ", ds, "без прибора учёта (расчёт по установленной мощности)");
             Has("доп. соглашение: мощность и потребление", ds, "расчётное потребление 52,00 кВт·ч в месяц");
+            Has("доп. соглашение: без разрешённой - сумма нагрузок", ds, "0,14 кВт");
             Has("без номера договора - без даты", ds, "от ____________");
             Console.WriteLine("--- «на всякий случай» - и акт, и потери (05.12)");
-            b.SetV("doc_akt", "1"); b.SetV("doc_pot", "1"); b.SetV("linii", "0,22|АВВГ 3х6|0,231|5,17||");
+            b.SetV("doc_akt", "1"); b.SetV("doc_pot", "1"); b.SetV("linii", "0,22|АВВГ 3х6|0,231|5,17||"); b.SetV("razr_moshn", "1,5");
             b.GetType().GetMethod("RFor", BF).Invoke(b, new object[] { 0 });
             dir = b.Save(false, false);
             string akt = Text(Path.Combine(dir, "Акт приемки приборов учета.docx")), pot = Text(Path.Combine(dir, "Потери (Приложение 8).docx"));
@@ -46,6 +48,7 @@ public static class T {
             Has("акт: без «прибор учета электроэнергии, отходящая»", akt.Contains("отходящая") ? "есть" : "нет", "нет");
             Has("потери: прибор отсутствует", pot, "Прибор расчетного учета отсутствует");
             Has("потери: Wа по расчёту", pot, "Wа = 52,00 кВт·ч");
+            Has("доп. соглашение: разрешённая мощность", Text(Path.Combine(dir, "Доп. соглашение.docx")), "1,5 кВт");
             Console.WriteLine(bad == 0 ? "ВСЁ ОК" : "ОШИБОК: " + bad);
             t.Stop(); Environment.Exit(0);
         };
