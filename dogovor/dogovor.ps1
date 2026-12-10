@@ -21343,6 +21343,8 @@ public class SpravkaForm : Form {
                 SetV(p + "pov", Get(d, p + "poverka"));
                 mb.Pick.Loaded();
             }
+            // 10.12: кадастровый номер / № земельного участка договора («600/D-123456») - в «Свидетельство (ЕГРНИ) №» справки
+            if (Get(d, "kadastr").Length > 0) SetV("svid", Get(d, "kadastr"));
             // пломбы договора - в отчёт пломб (повтором с договором не считаются: тот же лицевой)
             SetV("plomba_vvod", Get(d, "plomba_vvod"));
             SetV("plomba_klemm", Get(d, "plomba_klemm"));
