@@ -30100,6 +30100,8 @@ public class BsForm : Form {
         v["ТРЭТ"] = V("tret");
         v["ПРИМ"] = V("prim");
         v["ВИД"] = V("vid") == "отключение" ? "отключение" : "включение";
+        DateTime gd;
+        v["ГОДНАР"] = (DateTime.TryParseExact(V("data_podp"), "dd.MM.yyyy", null, System.Globalization.DateTimeStyles.None, out gd) ? gd.Year : DateTime.Today.Year).ToString();
         v["ПРИЧИНА"] = V("prichina");
         v["ПОТРЕБИТЕЛЬ"] = V("potr");
         v["ИНЖЕНЕР"] = V("inzh");
@@ -30230,6 +30232,24 @@ public class BsForm : Form {
     }
 
     // 10.12: доп. соглашение старого шаблона - вставить столбец «Показания» (поле «ПУПОКАЗ») перед «ТРЭТ»; ширина - у «Тарифной группы»
+    // 10.12: в шаблоне наряда год был вписан руками («202»+«5»/«6» в соседних кусках текста) - заменить полем «ГОДНАР»
+    static readonly Regex GodRx = new Regex("202</w:t></w:r>(<w:r(?: [^>]*)?>(?:<w:rPr>(?:(?!</w:rPr>).)*</w:rPr>)?<w:t>)[0-9]</w:t>", RegexOptions.Singleline);
+    static bool NaryadGod(string src, string dst) {
+        try {
+            List<ZipEntry> entries = Zip.Read(src);
+            bool changed = false;
+            foreach (ZipEntry e in entries) {
+                if (e.Name != "word/document.xml") continue;
+                string x = Encoding.UTF8.GetString(e.GetData());
+                string y = GodRx.Replace(x, "«ГОДНАР»</w:t></w:r>$1</w:t>");
+                if (y != x) { e.SetData(new UTF8Encoding(false).GetBytes(y)); changed = true; }
+            }
+            if (!changed) return false;
+            Zip.Write(dst, entries);
+            return true;
+        } catch { return false; }
+    }
+
     static bool DopsoglPokaz(string src, string dst) {
         const string Wn = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
         const int NEW = 1000;
@@ -30316,6 +30336,10 @@ public class BsForm : Form {
         if (doc[1] == "bs_dopsogl.docx" && !DocxTemplate.Fields(tpl).Contains("ПУПОКАЗ")) {
             string up = output + ".pokaz.tmp";
             if (DopsoglPokaz(tpl, up)) { temps.Add(up); tpl = up; }
+        }
+        if (doc[1] == "bs_naryad.docx" && !DocxTemplate.Fields(tpl).Contains("ГОДНАР")) {
+            string up = output + ".god.tmp";
+            if (NaryadGod(tpl, up)) { temps.Add(up); tpl = up; }
         }
         List<string> fields = DocxTemplate.Fields(tpl);
         string cur = tpl;
