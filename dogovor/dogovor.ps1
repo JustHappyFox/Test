@@ -3790,7 +3790,7 @@ public static class St {
             case "Потребитель": case "Абонент": case "Договор и абонент": case "Потребитель и объект": case "Абонент и объект": return new Tint(235, 247, 238, 208, 237, 215, 46, 138, 78);
             case "Объект": return new Tint(253, 245, 229, 248, 229, 188, 196, 126, 24);
             case "Счётчики": case "Прибор учёта": case "Место включения": case "Приборы учёта": return new Tint(232, 246, 247, 201, 234, 237, 22, 126, 138);
-            case "Пломбы и оборудование": case "Пломбы": case "Пломбы и свой текст": return new Tint(252, 238, 241, 245, 212, 219, 184, 68, 94);
+            case "Пломбы и оборудование": case "Оборудование": case "Пломбы": case "Пломбы и свой текст": return new Tint(252, 238, 241, 245, 212, 219, 184, 68, 94);
             case "Дополнительно": case "Текст справки": case "Мощность": return new Tint(244, 246, 230, 228, 235, 196, 116, 138, 26);
             // разделы БС и юр наряда - каждый своим цветом, соседние не сливаются
             case "Электроснабжение": return new Tint(237, 238, 252, 216, 219, 247, 80, 90, 200);
@@ -17254,7 +17254,8 @@ public class DogovorForm : Form {
     static readonly string[] FieldNames = {
         "np_tip=Тип населённого пункта", "ulica_tip=Тип улицы", "ulica=Улица (название)", "korp=Корпус", "kv=Квартира",
         "soob_tel=Сообщать о неисправностях: телефон", "telefon=Телефон потребителя", "dopusk_kem=Допуск: кем выдан",
-        "plomba_klemm=Пломба на клеммной крышке", "plomba_drugoe=Другие пломбы", "utratil_nom=№ приложения, утратившего силу",
+        "pu_plomba_vvod=Пломба на вводном аппарате (ВА)", "pu_plomba_klemm=Пломба на клеммной крышке (КК)", "pu_plomba_drugoe=Другие пломбы",
+        "utratil_nom=№ приложения, утратившего силу",
         "pu_vvod_i=Вводной аппарат: ток, А", "pu_zasch_i=Аппарат защиты: ток, А", "pu_model=Модель счётчика",
         "pu_korpus=Тип корпуса счётчика", "pu_modif=Модификация счётчика", "adres=Адрес объекта (строка в договоре)",
         "pu_tip=Тип счётчика (строка в договоре)", "moshn_otopl=Мощность на отопление и ГВС, кВт",
@@ -17303,7 +17304,8 @@ public class DogovorForm : Form {
         requiredSet = new Dictionary<string, bool>();
         string v = memory.Get("ОбязательныеПоля", null);
         string[] keys = v == null ? DefaultRequired : v.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
-        foreach (string k in keys) requiredSet[k.Trim()] = true;
+        // 15.12: пломбы теперь у каждого счётчика - отмеченные прежде общие пломбы («plomba_klemm») обязательны у счётчиков
+        foreach (string k in keys) requiredSet[k.Trim().StartsWith("plomba_") ? "pu_" + k.Trim() : k.Trim()] = true;
     }
 
     void SetupRequired() {
@@ -17329,10 +17331,10 @@ public class DogovorForm : Form {
         "fio=42", "potr_inic=18", "lichny=17", "telefon=18",
         "obekt=34", "moshn=8", "moshn_otopl=8", "np_tip=7", "np=28", "selsovet=18", "kadastr=22", "ulica_tip=7", "ulica=28",
         "dom=8", "korp=6", "kv=6", "dopusk_nom=12", "dopusk_data=14",
-        "plomba_vvod=18", "plomba_klemm=18", "plomba_drugoe=36", "plita=12", "gaz=12", "teplo=12", "gvs=12",
+        "plita=12", "gaz=12", "teplo=12", "gvs=12",
         "sms=22", "sms_tel=18", "utratil_nom=10", "utratil_ot=14", "dov_nom=14", "dov_data=14",
         "pu_model=12", "pu_korpus=9", "pu_modif=24", "pu_zav=16", "pu_poverka=11", "pu_pokaz=14", "pu_faz=12", "pu_askue=12",
-        "pu_plomba_gp=14", "pu_prinadl=22", "pu_modem=14", "pu_vvod_tip=16", "pu_vvod_i=8", "pu_zasch_tip=16", "pu_zasch_i=8",
+        "pu_plomba_gp=14", "pu_plomba_vvod=18", "pu_plomba_klemm=18", "pu_prinadl=22", "pu_modem=14", "pu_vvod_tip=16", "pu_vvod_i=8", "pu_zasch_tip=16", "pu_zasch_i=8",
         "pu_modul=24" };
 
     static int WidthOf(string key) {
@@ -17406,12 +17408,8 @@ public class DogovorForm : Form {
         foreach (Control x in cardOfLater) cardOf[x.Name] = c;
         cardOf["schetchikov"] = c;
 
-        c = NewCard("Пломбы и оборудование", "", 4);
-        // места пломб - для отчёта по пломбам: ВА - вводной автомат, КК - клеммная крышка, другие - ДСТП, ИК, ТТ
-        Seals other = new Seals();
-        Reg("plomba_drugoe", other);
-        Row(c, F("Пломба на вводном аппарате (ВА)", T("plomba_vvod", 1, "пусто - прочерк"), 1), F("на клеммной крышке (КК)", T("plomba_klemm", 1, "пусто - прочерк"), 1),
-            F("другие пломбы: место (ДСТП, ИК, ТТ, ФП) и номер, «+» - ещё", other, 2));
+        // 15.12: пломбы - у каждого счётчика (в его разделе), общей графы пломб больше нет
+        c = NewCard("Оборудование", "плита, газ, тепло, горячая вода", 4);
         Row(c, F("Электроплита стационарная", S("plita", "да", "нет"), 1), F("Центр. газоснабжение", S("gaz", "да", "нет"), 1),
             F("Центр. теплоснабжение", S("teplo", "да", "нет"), 1), F("Центр. горячее водоснабжение", S("gvs", "да", "нет"), 1));
 
@@ -17485,6 +17483,13 @@ public class DogovorForm : Form {
         g.Row(F("Принадлежность", C(p + "prinadl", true, false, null), 1), F("Тип модема", C(p + "modem", true, false, null), 1));
         g.Row(F("Вводной аппарат", C(p + "vvod_tip", true, false, null), 1), F("ток, А", C(p + "vvod_i", true, false, null), 1),
             F("Аппарат защиты", C(p + "zasch_tip", true, false, null), 1), F("ток, А", C(p + "zasch_i", true, false, null), 1));
+        // 15.12: пломбы этого счётчика (в договор и в «Мои отчёты пломб» - с его номером и лицевым): ВА - вводной автомат,
+        // КК - клеммная крышка, другие - ДСТП, ИК, ТТ, ФП
+        g.Row(F("Пломба на вводном аппарате (ВА)", T(p + "plomba_vvod", 1, "пусто - прочерк"), 1),
+            F("на клеммной крышке (КК)", T(p + "plomba_klemm", 1, "пусто - прочерк"), 1));
+        Seals other = new Seals();
+        Reg(p + "plomba_drugoe", other);
+        g.Row(F("другие пломбы (ДСТП, ИК, ТТ, ФП), «+» - ещё", other, 2));
         g.Row(F("Модуль отображения (сплит-счётчик), зав. №", T(p + "modul", 1, "нет модуля - прочерк"), 2));
         g.Row(F("Тариф", S(p + "tarif", Tarifs), 2));
         g.Row(F("Тарифная группа", C(p + "gruppa", true, true, null), 2));
@@ -17769,9 +17774,9 @@ public class DogovorForm : Form {
         Items("selsovet", With(lists.Get("Сельсовет"), memory.Hist("сельсовет")));
         Items("dopusk_kem", With(lists.Get("Кем выдан допуск"), memory.Hist("допуск")));
         Items("prochie", lists.Get("Прочие условия"));
-        ((Seals)inp["plomba_drugoe"]).SetPlaces(lists.Get("Места пломб"));
         for (int i = 1; i <= 2; i++) {
             string p = "pu" + i + "_";
+            ((Seals)inp[p + "plomba_drugoe"]).SetPlaces(lists.Get("Места пломб"));
             MeterLists(i, false);
             Items(p + "cel", lists.Get("Цель использования"));
             Items(p + "plomba_gp", lists.Get("Пломба госповерителя"));
@@ -18658,9 +18663,16 @@ public class DogovorForm : Form {
             v[f + "НАГРЕВ_Д"] = diff ? heat : "";
         }
 
-        v["ПЛОМБА_ВВОД"] = V("plomba_vvod").Length > 0 ? V("plomba_vvod") : Line(16, '-');
-        v["ПЛОМБА_КЛЕММ"] = V("plomba_klemm").Length > 0 ? V("plomba_klemm") : Line(16, '-');
-        v["ПЛОМБА_ДРУГОЕ"] = V("plomba_drugoe").Length > 0 ? V("plomba_drugoe") : Line(16, '-');
+        // 15.12: пломбы - у каждого счётчика. Один счётчик - как раньше (номер, пусто - прочерк); два - в каждой ячейке строки
+        // «ПУ № <заводской номер>: <пломба>» тех счётчиков, у которых эта пломба есть; ни у одного нет - прочерк
+        foreach (string[] q in new string[][] { new string[] { "vvod", "ПЛОМБА_ВВОД" }, new string[] { "klemm", "ПЛОМБА_КЛЕММ" }, new string[] { "drugoe", "ПЛОМБА_ДРУГОЕ" } }) {
+            List<string> seals = new List<string>();
+            for (int i = 1; i <= (two ? 2 : 1); i++) {
+                string s = V("pu" + i + "_plomba_" + q[0]);
+                if (s.Length > 0) seals.Add(two ? SealMeter(V("pu" + i + "_zav"), i) + s : s);
+            }
+            v[q[1]] = seals.Count > 0 ? string.Join("\n", seals.ToArray()) : Line(16, '-');
+        }
         foreach (string[] q in new string[][] { new string[] { "plita", "ПЛИТА" }, new string[] { "gaz", "ГАЗ" }, new string[] { "teplo", "ТЕПЛО" }, new string[] { "gvs", "ГВС" } }) {
             v["□" + q[1] + "_ДА"] = V(q[0]) == "да" ? "1" : "0";
             v["□" + q[1] + "_НЕТ"] = V(q[0]) == "нет" ? "1" : "0";
@@ -19419,6 +19431,38 @@ public class DogovorForm : Form {
         return d;
     }
 
+    // 15.12: пломбы - у каждого счётчика (договор и справка): «pu1_plomba_vvod» (ВА), «pu1_plomba_klemm» (КК),
+    // «pu1_plomba_drugoe» (другие: «ДСТП 123; ИК 456»). В данных прежних версий пломбы общие («plomba_vvod»...) - они у счётчика 1
+    public static readonly string[] SealKinds = { "vvod", "klemm", "drugoe" };
+
+    public static bool HasMeterSeals(Dictionary<string, string> d) {
+        foreach (string k in d.Keys)
+            if (k.StartsWith("pu") && (k.EndsWith("_plomba_vvod") || k.EndsWith("_plomba_klemm") || k.EndsWith("_plomba_drugoe"))) return true;
+        return false;
+    }
+
+    // пломба счётчика i (kind - vvod, klemm, drugoe) из данных договора или справки; прежние общие - у счётчика 1
+    public static string MeterSeal(Dictionary<string, string> d, int i, string kind) {
+        string key = HasMeterSeals(d) ? "pu" + i + "_plomba_" + kind : i == 1 ? "plomba_" + kind : null;
+        string v;
+        return key != null && d.TryGetValue(key, out v) && v != null ? v.Trim() : "";
+    }
+
+    // пломбы счётчика i для отчёта пломб: [номер, место] - ВА, КК, другие (место из записи «ДСТП 123»)
+    public static List<string[]> MeterSealList(Dictionary<string, string> d, int i) {
+        List<string[]> r = new List<string[]>();
+        foreach (string n in SealRegistry.Numbers(MeterSeal(d, i, "vvod"))) r.Add(new string[] { n, "ВА" });
+        foreach (string n in SealRegistry.Numbers(MeterSeal(d, i, "klemm"))) r.Add(new string[] { n, "КК" });
+        foreach (string[] s in Seals.Parse(MeterSeal(d, i, "drugoe")))
+            foreach (string n in SealRegistry.Numbers(s[1])) r.Add(new string[] { n, s[0] });
+        return r;
+    }
+
+    // в документе с несколькими счётчиками пломбы по счётчикам: «ПУ № 01234567: », нет номера - «ПУ 2: »
+    public static string SealMeter(string zav, int i) {
+        return (zav.Trim().Length > 0 ? "ПУ № " + zav.Trim() : "ПУ " + i) + ": ";
+    }
+
     // несохранённый договор: сохранить (да), бросить (нет) или вернуться к нему (отмена). true - можно идти дальше
     bool AskSave(string action) {
         if (!dirty) { DropAuto(); return true; }
@@ -19563,6 +19607,8 @@ public class DogovorForm : Form {
         loading = true;
         try {
             foreach (KeyValuePair<string, string> kv in d) if (inp.ContainsKey(kv.Key)) SetV(kv.Key, kv.Value);
+            // 15.12: договор прежней версии - пломбы общие («plomba_vvod»...): они у счётчика 1 (сохранится уже по счётчикам)
+            if (!HasMeterSeals(d)) foreach (string k in SealKinds) SetV("pu1_plomba_" + k, MeterSeal(d, 1, k));
             // в файле «ls» - лицевой целиком; приставка - из «ls_pre» (у файлов прежних версий 13 цифр делятся сами)
             string full, pre;
             if (d.TryGetValue("ls", out full) && d.TryGetValue("ls_pre", out pre)) {
@@ -20411,7 +20457,9 @@ public class SpravkaForm : Form {
     static readonly string[] AddrKeys = { "np_tip", "np", "ulica_tip", "ulica", "dom", "korp", "kv" };
     // общие с предыдущим прибором учёта (кнопка «Взять общие предыдущего»): лицевой, адрес, Ф.И.О. с телефоном
     static readonly string[] CommonKeys = { "fio", "tel", "ls", "np_tip", "np", "ulica_tip", "ulica", "dom", "korp", "kv", "adres" };
-    static readonly string[] MeterKeys = { "fio", "tel", "ls", "np_tip", "np", "ulica_tip", "ulica", "dom", "korp", "kv", "adres", "model", "korpus", "modif", "tip", "zav", "pokaz", "pov", "gruppa" };
+    // 15.12: и пломбы - у каждого прибора учёта свои (ВА, КК, другие); в «Взять общие предыдущего» их нет - номера пломб не повторяются
+    static readonly string[] MeterKeys = { "fio", "tel", "ls", "np_tip", "np", "ulica_tip", "ulica", "dom", "korp", "kv", "adres", "model", "korpus", "modif", "tip", "zav", "pokaz", "pov", "gruppa",
+        "plomba_vvod", "plomba_klemm", "plomba_drugoe" };
     public StartMenu Home;
     public Form Back;                     // куда «Назад»: меню или окно договора
     bool loading, dirty;
@@ -20629,14 +20677,7 @@ public class SpravkaForm : Form {
         tip.SetToolTip(addMeter, "Ещё один прибор учёта (свой лицевой и адрес), сколько нужно");
         meters.Add(NewMeter());
         RebuildMeters();
-
-        // пломбы - не в текст справки, а в «Мои отчёты пломб» (как пломбы договора)
-        c = new Card("Пломбы", "в справку (строка «Пломбы: …») и в «Мои отчёты пломб»", 4);
-        cards.Add(c);
-        Seals other = new Seals();
-        Reg("plomba_drugoe", other);
-        c.Grid.Row(F("на вводном аппарате (ВА)", T("plomba_vvod", "номер"), 16), F("на клеммной крышке (КК)", T("plomba_klemm", "номер"), 16),
-            F("другие: место (ДСТП, ИК, ТТ, ФП) и номер, «+» - ещё", other, 0));
+        // 15.12: пломбы - у каждого прибора учёта (внизу его рамки), общего раздела «Пломбы» больше нет
 
         // строки под таблицей: каждую можно отключить галочкой (снятая галочка запоминается для следующих справок)
         c = new Card("Текст справки", "строки под таблицей: без галочки строки в справке нет", 4);
@@ -20647,7 +20688,7 @@ public class SpravkaForm : Form {
         c.Grid.Row(F(null, X("on_zakl", "Заключение"), box), F("Заключение", C("zakl", true, null), 0));
         c.Grid.Row(F(null, X("on_mesto", "«Прибор учета установлен…»"), box), F("где установлен", C("mesto", false, "в тамбуре"), 26),
             F("чьей собственности", C("prinadl", false, "собственности абонента"), 0));
-        Label pl = Ui.Caption("номера - в разделе «Пломбы» выше (ВА, КК, другие); нет пломб - строки нет");
+        Label pl = Ui.Caption("номера - у каждого прибора учёта выше (ВА, КК, другие); нет пломб - строки нет");
         pl.TextAlign = ContentAlignment.MiddleLeft;
         c.Grid.Row(F(null, X("on_plomby", "«Пломбы: …»"), box), F(null, pl, 0));
         // тарифная группа: строка выбора на каждый прибор учёта (ПУ 1, ПУ 2...) - добавляются и убираются вместе с ПУ
@@ -20680,6 +20721,13 @@ public class SpravkaForm : Form {
         m.Grid.Row(Line());
         m.Grid.Row(MF(m, "zav", "Номер", MT(m, "zav", null), 14), MF(m, "pokaz", "Показания", MT(m, "pokaz", null), 12),
             MF(m, "pov", "Поверка (год-квартал)", MT(m, "pov", "2025-2"), 10));
+        // 15.12: пломбы этого прибора учёта - в строку «Пломбы: …» и в «Мои отчёты пломб» с его номером, лицевым и адресом
+        m.Grid.Row(Line());
+        Seals other = new Seals();
+        RegM(m, "plomba_drugoe", other);
+        m.Grid.Row(MF(m, "plomba_vvod", "Пломба на вводном аппарате (ВА)", MT(m, "plomba_vvod", "номер"), 16),
+            MF(m, "plomba_klemm", "на клеммной крышке (КК)", MT(m, "plomba_klemm", "номер"), 16),
+            MF(m, "plomba_drugoe", "другие пломбы: место (ДСТП, ИК, ТТ, ФП) и номер, «+» - ещё", other, 0));
         // 27.11: тарифная группа - у каждого прибора учёта своя; поле стоит в «Тексте справки» у галочки (строка на каждый ПУ)
         m.Caps["gruppa"] = "Тарифная группа";
         MC(m, "gruppa");
@@ -20929,6 +20977,7 @@ public class SpravkaForm : Form {
             ((Combo)m.Ctl["np"]).SetItems(memory.Hist("нп"));
             ((Combo)m.Ctl["ulica"]).SetItems(memory.Hist("улица"));
             ((Combo)m.Ctl["gruppa"]).SetItems(lists.Get("Тарифная группа"));
+            ((Seals)m.Ctl["plomba_drugoe"]).SetPlaces(lists.Get("Места пломб"));
             m.Pick.Refresh(false);
         } finally { loading = was; }
     }
@@ -21020,7 +21069,6 @@ public class SpravkaForm : Form {
             Items("prinadl", lists.Get("Справка: чья собственность"));
             Items("vlad", new List<string>(new string[] { "1 владелец", "2 владельца", "3 владельца", "4 владельца", "5 владельцев" }));
             Items("zakl", lists.Get("Справка: заключение"));
-            ((Seals)inp["plomba_drugoe"]).SetPlaces(lists.Get("Места пломб"));
             foreach (MeterBlock m in meters) MeterLists(m);
         } finally { loading = was; }
     }
@@ -21365,14 +21413,13 @@ public class SpravkaForm : Form {
                 SetV(p + "zav", Get(d, p + "zav"));
                 SetV(p + "pokaz", Get(d, p + "pokaz"));
                 SetV(p + "pov", Get(d, p + "poverka"));
+                // 15.12: пломбы счётчика договора - этому же прибору учёта (в отчёте пломб повтором с договором не считаются: тот же
+                // лицевой); договор прежней версии - общие пломбы первому
+                foreach (string k in DogovorForm.SealKinds) SetV(p + "plomba_" + k, DogovorForm.MeterSeal(d, i, k));
                 mb.Pick.Loaded();
             }
             // 10.12: кадастровый номер / № земельного участка договора («600/D-123456») - в «Свидетельство (ЕГРНИ) №» справки
             if (Get(d, "kadastr").Length > 0) SetV("svid", Get(d, "kadastr"));
-            // пломбы договора - в отчёт пломб (повтором с договором не считаются: тот же лицевой)
-            SetV("plomba_vvod", Get(d, "plomba_vvod"));
-            SetV("plomba_klemm", Get(d, "plomba_klemm"));
-            SetV("plomba_drugoe", Get(d, "plomba_drugoe"));
             string m = Place(Get(d, "pu1_mesto"));
             if (m.Length > 0) SetV("mesto", m);
             string own = Get(d, "pu1_prinadl");
@@ -21492,6 +21539,8 @@ public class SpravkaForm : Form {
             }
             // справки до 27.11: одна тарифная группа на справку - первому прибору учёта
             if (V("pu1_gruppa").Length == 0 && Get(d, "gruppa").Length > 0) SetV("pu1_gruppa", Get(d, "gruppa"));
+            // справки до 15.12: пломбы общие - первому прибору учёта (сохранится уже по приборам учёта)
+            if (!DogovorForm.HasMeterSeals(d)) foreach (string k in DogovorForm.SealKinds) SetV("pu1_plomba_" + k, DogovorForm.MeterSeal(d, 1, k));
             // данные юр лица (справка из перевода из юр в физ)
             Dictionary<string, string> jur = new Dictionary<string, string>();
             foreach (KeyValuePair<string, string> kv in d) if (kv.Key.StartsWith("jur_")) jur[kv.Key.Substring(4)] = kv.Value;
@@ -21609,15 +21658,29 @@ public class SpravkaForm : Form {
         return v;
     }
 
-    // пломбы для строки справки: «ВА № 45678801; КК № 45678802; ДСТП № 45678803»
+    // пломбы для строки справки (15.12 - у каждого прибора учёта свои): один прибор учёта - как раньше,
+    // «ВА № 45678801; КК № 45678802; ДСТП № 45678803»; несколько - с новой строки по приборам учёта (как тарифная группа):
+    // «ПУ № 01234567: ВА № 45678801; КК № 45678802», прибор учёта без пломб пропускается
     public string SealsText() {
+        if (meters.Count == 1) return SealsOf(1);
+        List<string> groups = new List<string>();
+        for (int i = 1; i <= meters.Count; i++) {
+            string s = SealsOf(i);
+            if (s.Length > 0) groups.Add(DogovorForm.SealMeter(V("pu" + i + "_zav"), i) + s);
+        }
+        return groups.Count > 0 ? "\n" + string.Join("\n", groups.ToArray()) : "";
+    }
+
+    // пломбы прибора учёта i: «ВА № 45678801; КК № 45678802; ДСТП № 45678803»
+    string SealsOf(int i) {
+        string p = "pu" + i + "_";
         List<string> parts = new List<string>();
-        foreach (string[] pk in new string[][] { new string[] { "ВА", "plomba_vvod" }, new string[] { "КК", "plomba_klemm" } }) {
+        foreach (string[] pk in new string[][] { new string[] { "ВА", p + "plomba_vvod" }, new string[] { "КК", p + "plomba_klemm" } }) {
             List<string> n = SealRegistry.Numbers(V(pk[1]));
             if (n.Count > 0) parts.Add(pk[0] + " № " + string.Join(", ", n.ToArray()));
             else if (V(pk[1]).Length > 0) parts.Add(pk[0] + " " + V(pk[1]));
         }
-        foreach (string[] sl in Seals.Parse(V("plomba_drugoe"))) {
+        foreach (string[] sl in Seals.Parse(V(p + "plomba_drugoe"))) {
             string place = sl[0].Length > 0 ? sl[0] + " " : "";
             List<string> n = SealRegistry.Numbers(sl[1]);
             parts.Add((place + (n.Count > 0 ? "№ " + string.Join(", ", n.ToArray()) : sl[1])).Trim());
@@ -34201,6 +34264,10 @@ public static class SealRegistry {
         return r;
     }
 
+    // 15.12: пломбы - у каждого счётчика: в отчёт - с номером, лицевым и адресом своего счётчика. Договор: счётчиков 1 или 2
+    // («schetchikov»), у счётчика 2 свой лицевой «ls_pu2» (пусто - лицевой договора; так же его берёт справка из договора -
+    // та же пломба не повтор), адрес - объекта. Справка: «pu_n» приборов учёта, у каждого свой лицевой и адрес.
+    // Данные прежних версий (пломбы общие) - как раньше: у счётчика 1
     static List<Use> Read(string dataDir, bool spravki) {
         List<Use> r = new List<Use>();
         if (!Directory.Exists(dataDir)) return r;
@@ -34208,27 +34275,29 @@ public static class SealRegistry {
             Dictionary<string, string> d;
             try { d = DogovorForm.ReadData(f); } catch { continue; }
             string name = (spravki ? "справка " : "") + Path.GetFileNameWithoutExtension(f);
-            List<string[]> seals = new List<string[]>();
-            foreach (string n in Numbers(Get(d, "plomba_vvod"))) seals.Add(new string[] { n, "ВА" });
-            foreach (string n in Numbers(Get(d, "plomba_klemm"))) seals.Add(new string[] { n, "КК" });
-            foreach (string[] s in Seals.Parse(Get(d, "plomba_drugoe")))
-                foreach (string n in Numbers(s[1])) seals.Add(new string[] { n, s[0] });
-            string ls = Get(d, "ls");
-            // адрес: в справке - первого прибора учёта (справки прежних версий - общий), в договоре - адрес объекта без сельсовета
-            string adres = spravki && Get(d, "pu1_adres").Length > 0 ? Get(d, "pu1_adres") : Get(d, "adres");
-            int ss = adres.LastIndexOf(" (");
-            if (ss > 0 && adres.EndsWith(" с/с)")) adres = adres.Substring(0, ss);
-            foreach (string[] s in seals) {
-                Use u = new Use();
-                u.Number = s[0];
-                u.Note = Note(s[1]);
-                u.Date = Get(d, "data");
-                u.Ls = ls.Length > 0 ? BaseLink.Nab(ls) : "";
-                u.Meter = Get(d, "pu1_zav");
-                u.Address = adres;
-                u.Source = name;
-                u.Spravka = spravki;
-                r.Add(u);
+            int count;
+            if (!spravki) count = Get(d, "schetchikov") == "2 счётчика" ? 2 : 1;
+            else if (!int.TryParse(Get(d, "pu_n"), out count)) count = Get(d, "n") == "2 счётчика" ? 2 : 1;
+            for (int i = 1; i <= Math.Max(1, count); i++) {
+                string p = "pu" + i + "_", ls = Get(d, "ls");
+                if (spravki && Get(d, p + "ls").Length > 0) ls = Get(d, p + "ls");
+                if (!spravki && i == 2 && Get(d, "ls_pu2").Length > 0) ls = Get(d, "ls_pu2");
+                // адрес: в справке - своего прибора учёта (справки прежних версий - общий), в договоре - адрес объекта без сельсовета
+                string adres = spravki && Get(d, p + "adres").Length > 0 ? Get(d, p + "adres") : Get(d, "adres");
+                int ss = adres.LastIndexOf(" (");
+                if (ss > 0 && adres.EndsWith(" с/с)")) adres = adres.Substring(0, ss);
+                foreach (string[] s in DogovorForm.MeterSealList(d, i)) {
+                    Use u = new Use();
+                    u.Number = s[0];
+                    u.Note = Note(s[1]);
+                    u.Date = Get(d, "data");
+                    u.Ls = ls.Length > 0 ? BaseLink.Nab(ls) : "";
+                    u.Meter = Get(d, p + "zav");
+                    u.Address = adres;
+                    u.Source = name;
+                    u.Spravka = spravki;
+                    r.Add(u);
+                }
             }
         }
         return r;
