@@ -5244,7 +5244,7 @@ public class Seals : Panel {
     // «ДСТП 1234567; ИК 2345678» -> [место, номер]; старая запись без места - только номер
     public static List<string[]> Parse(string value) {
         List<string[]> r = new List<string[]>();
-        foreach (string part in (value ?? "").Split(new char[] { ';', '\n' })) {
+        foreach (string part in Normalize(value).Split(new char[] { ';', '\n' })) {
             string t = part.Trim().Trim(',');
             if (t.Length == 0) continue;
             int sp = t.IndexOf(' ');
@@ -5260,6 +5260,19 @@ public class Seals : Panel {
             else r.Add(new string[] { "", t });
         }
         return r;
+    }
+
+    // 15.12: «Другие пломбы» в строке счётчика (справка юр, пакет юр лица) вписываются от руки - привести к «место номер; ...»:
+    // «ДСТП 1111103, ИК 1111105» и «ДСТП 1111103 ИК 1111105» -> «ДСТП 1111103; ИК 1111105»; «ИК-1111105», «ИК1111105»,
+    // «ИК:1111105» -> «ИК 1111105»; «ИК-МЭСБ 1111105» -> «ИК МЭСБ 1111105». Запятая между номерами одного места
+    // («ТТ 2222201, 2222202») остаётся; записанное по местам («ДСТП 1234567; ИК 2345678») не меняется
+    public static string Normalize(string value) {
+        const string L = "A-Za-zА-Яа-яЁё";
+        string t = value ?? "";
+        t = Regex.Replace(t, "(?<![" + L + "])([" + L + "]{1,10})-(?=[" + L + "]{1,10}\\s*№?\\s*\\d)", "$1 ");
+        t = Regex.Replace(t, "(?<![" + L + "])([" + L + "]{1,10})[-:.№]*(?=\\d)", "$1 ");
+        t = Regex.Replace(t, "(?<=\\d)[,\\s]+(?=[" + L + "]{1,10}[\\s\\-:.№]*\\d)", "; ");
+        return t;
     }
 }
 
@@ -21658,17 +21671,18 @@ public class SpravkaForm : Form {
         return v;
     }
 
-    // пломбы для строки справки (15.12 - у каждого прибора учёта свои): один прибор учёта - как раньше,
-    // «ВА № 45678801; КК № 45678802; ДСТП № 45678803»; несколько - с новой строки по приборам учёта (как тарифная группа):
-    // «ПУ № 01234567: ВА № 45678801; КК № 45678802», прибор учёта без пломб пропускается
+    // пломбы для строки справки (15.12 - у каждого прибора учёта свои, и всегда видно, у какого ПУ пломба - даже при одном):
+    // один прибор учёта - «ПУ № 01234567: ВА № 45678801; КК № 45678802; ДСТП № 45678803»; несколько - с новой строки
+    // по приборам учёта (как тарифная группа), прибор учёта без пломб пропускается
     public string SealsText() {
-        if (meters.Count == 1) return SealsOf(1);
         List<string> groups = new List<string>();
         for (int i = 1; i <= meters.Count; i++) {
             string s = SealsOf(i);
             if (s.Length > 0) groups.Add(DogovorForm.SealMeter(V("pu" + i + "_zav"), i) + s);
         }
-        return groups.Count > 0 ? "\n" + string.Join("\n", groups.ToArray()) : "";
+        if (groups.Count == 0) return "";
+        // один прибор учёта - в той же строке: «Пломбы: ПУ № 01234567: ВА № ...; КК № ....»
+        return meters.Count == 1 ? groups[0] : "\n" + string.Join("\n", groups.ToArray());
     }
 
     // пломбы прибора учёта i: «ВА № 45678801; КК № 45678802; ДСТП № 45678803»
@@ -28373,7 +28387,7 @@ public class RowList : Panel {
             List<string> lines = new List<string>();
             for (int r = 0; r < rows.Count; r++) {
                 string[] c = new string[Caps.Length];
-                for (int i = 0; i < Caps.Length; i++) c[i] = Cell(r, i).Replace("|", "/").Replace("\n", " ");
+                for (int i = 0; i < Caps.Length; i++) c[i] = Cell(r, i).Replace("|", "/").Replace("\r", "").Replace("\n", " ");
                 lines.Add(string.Join("|", c));
             }
             return string.Join("\n", lines.ToArray());
@@ -28389,7 +28403,8 @@ public class RowList : Panel {
                     Controls.Remove(r.Remove);
                     r.Remove.Dispose();
                 }
-                string[] lines = (value ?? "").Split('\n');
+                // \r - из сохранённого файла (перевод строки CRLF): в последней ячейке строки он остался бы хвостом
+                string[] lines = (value ?? "").Replace("\r", "").Split('\n');
                 for (int k = 0; k < lines.Length; k++) {
                     if (k > 0) AddRow(false);
                     string[] c = lines[k].Split('|');
@@ -33756,19 +33771,20 @@ public class JurSpravkaForm : Form {
 
     // строки юр базы -> поля справки (договор, карточка, абонент, объект, адрес, счётчики)
     // 15.12: у строки счётчика - его карточка (NAB); пломбы, уже вписанные у счётчиков, при повторном поиске остаются у тех же
-    // счётчиков (по № счётчика); у счётчиков не из новой выборки - снимаются (сказано в строке под поиском)
+    // счётчиков (по № счётчика; две строки с одним № - по порядку); у счётчиков не из новой выборки - снимаются (сказано в строке
+    // под поиском)
     public void FromRows(List<JurRow> r, string what) {
         JurRow a = r[0];
-        Dictionary<string, string[]> kept = new Dictionary<string, string[]>();
+        Dictionary<string, List<string[]>> kept = new Dictionary<string, List<string[]>>();
         List<string> keptOrder = new List<string>();
         for (int i = 0; i < pu.Count; i++) {
             string[] s = new string[] { pu.Cell(i, ColKk), pu.Cell(i, ColVa), pu.Cell(i, ColOther) };
+            if ((s[0] + s[1] + s[2]).Length == 0) continue;
             string no = pu.Cell(i, 2);
-            if ((s[0] + s[1] + s[2]).Length == 0 || kept.ContainsKey(no)) continue;
-            kept[no] = s;
-            keptOrder.Add(no);
+            List<string[]> q;
+            if (!kept.TryGetValue(no, out q)) { q = new List<string[]>(); kept[no] = q; keptOrder.Add(no); }
+            q.Add(s);
         }
-        List<string> lost = new List<string>(keptOrder);
         loading = true;
         try {
             SetV("kp", a.Kp);
@@ -33780,22 +33796,20 @@ public class JurSpravkaForm : Form {
             SetV("adres", JurIndex.AddressOf(a));
             List<string> lines = new List<string>();
             foreach (JurRow x in r) {
-                string[] s;
+                string[] s = new string[] { "", "", "" };
                 string no = (x.Meter ?? "").Trim();
-                // номер пломбы один на счётчик: второй строке с тем же № счётчика пломбы не копируются
-                if (no.Length > 0 && kept.TryGetValue(no, out s)) { kept.Remove(no); lost.Remove(no); }
-                else s = new string[] { "", "", "" };
+                // пломбы - тому же счётчику; строк с одним № несколько - по порядку (одни и те же пломбы не повторяются)
+                List<string[]> q;
+                if (no.Length > 0 && kept.TryGetValue(no, out q) && q.Count > 0) { s = q[0]; q.RemoveAt(0); }
                 lines.Add(JurIndex.PuLine(x, ZerosFor(x.Type)) + "|" + Flat(x.Nab) + "|" + Flat(s[0]) + "|" + Flat(s[1]) + "|" + Flat(s[2]));
             }
             SetV("pu", string.Join("\n", lines.ToArray()));
         } finally { loading = false; }
         dirty = true;
         string gone = "";
-        if (lost.Count > 0) {
-            List<string> nn = new List<string>();
-            foreach (string no in lost) nn.Add(no.Length > 0 ? "№ " + no : "без номера");
-            gone = " Пломбы счётчиков не из этой выборки сняты (" + string.Join(", ", nn.ToArray()) + ").";
-        }
+        List<string> nn = new List<string>();
+        foreach (string no in keptOrder) if (kept[no].Count > 0) nn.Add(no.Length > 0 ? "№ " + no : "без номера");
+        if (nn.Count > 0) gone = " Пломбы счётчиков не из этой выборки сняты (" + string.Join(", ", nn.ToArray()) + ").";
         Found("Из юр базы (" + what + "): " + a.Contract + "; счётчиков: " + r.Count + ". Проверьте объект, адрес и показания." + gone, true);
         head.Text = "Справка юр " + V("kp") + (V("nab").Length > 0 ? "/" + V("nab") : "");
         LayoutCards();
@@ -34156,9 +34170,8 @@ public class JurSpravkaForm : Form {
         if (V("dve") == "1") DocxTemplate.TwoCopies(output);
     }
 
-    // пломбы строкой: один счётчик в справке - как раньше: «ВА № 45678801; КК № 45678802; ДСТП № 45678803»;
-    // 15.12: счётчиков несколько - по счётчикам, каждый с новой строки: «ПУ № 01234567: ВА № ...; КК № ...» (без номера - «ПУ 2: »);
-    // счётчики без пломб пропускаются
+    // пломбы строкой, 15.12: по счётчикам, у каждой пломбы видно её ПУ (и при одном счётчике), каждый счётчик с новой строки:
+    // «ПУ № 01234567: ВА № ...; КК № ...» (без номера - «ПУ 2: »); счётчики без пломб пропускаются
     public string SealsText() {
         List<int> rows = DocRows();
         List<string> groups = new List<string>();
@@ -34166,7 +34179,6 @@ public class JurSpravkaForm : Form {
             int i = rows[k];
             string g = SealGroup(pu.Cell(i, ColVa), pu.Cell(i, ColKk), pu.Cell(i, ColOther));
             if (g.Length == 0) continue;
-            if (rows.Count == 1) return g;
             string no = pu.Cell(i, 2);
             groups.Add((no.Length > 0 ? "ПУ № " + no : "ПУ " + (k + 1)) + ": " + g);
         }
@@ -34561,8 +34573,10 @@ public static class SealRegistry {
                     seals = JurSpravkaForm.SealNumbers(JurSpravkaForm.PuCell(c, JurSpravkaForm.ColVa), JurSpravkaForm.PuCell(c, JurSpravkaForm.ColKk),
                         JurSpravkaForm.PuCell(c, JurSpravkaForm.ColOther));
                     if (JurSpravkaForm.PuCell(c, JurSpravkaForm.ColCard).Length > 0) card = JurSpravkaForm.PuCell(c, JurSpravkaForm.ColCard);
+                    // точка учёта - адресом, только если в ней адрес («электрозаправка д.Копище,ул.Авиационная,12»); «кв.№8 - быт»,
+                    // «ТП-245», «ВРУ-1» - адрес справки
                     string point = JurSpravkaForm.PuCell(c, 0);
-                    foreach (char ch in point) if (char.IsDigit(ch)) { addr = point; break; }
+                    if (Regex.IsMatch(point, @"(?:^|[\s,])(?:п|д|аг|г|гп|г\.п|пос|дер|ул|пр|пер|пр-т|мкр|туп)\.\s*\S", RegexOptions.IgnoreCase)) addr = point;
                 } else seals = JurSpravkaForm.SealNumbers(Get(d, "plomba_vvod"), Get(d, "plomba_klemm"), Get(d, "plomba_drugoe"));
                 foreach (string[] s in seals) {
                     Use u = new Use();
@@ -34597,7 +34611,7 @@ public static class SealRegistry {
             else if (!int.TryParse(Get(d, "pu_n"), out count)) count = Get(d, "n") == "2 счётчика" ? 2 : 1;
             for (int i = 1; i <= Math.Max(1, count); i++) {
                 string p = "pu" + i + "_", ls = Get(d, "ls");
-                if (spravki && Get(d, p + "ls").Length > 0) ls = Get(d, p + "ls");
+                if (spravki && d.ContainsKey(p + "ls")) ls = Get(d, p + "ls");
                 if (!spravki && i == 2 && Get(d, "ls_pu2").Length > 0) ls = Get(d, "ls_pu2");
                 // адрес: в справке - своего прибора учёта (справки прежних версий - общий), в договоре - адрес объекта без сельсовета
                 string adres = spravki && Get(d, p + "adres").Length > 0 ? Get(d, p + "adres") : Get(d, "adres");
@@ -34645,7 +34659,8 @@ public static class SealRegistry {
                 if (r.Source == u.Source) continue;
                 // тот же лицевой (справка из договора, справка или договор пересохранены под другим именем, новый договор на тот же
                 // лицевой при смене собственника) - то же место, та же пломба: не повтор. Главный - договор (13.11)
-                if (SameLs(u.Ls, r.Auto[2])) {
+                // 15.12: и тот же счётчик (лицевой ПУ 2 в справке поправлен, а в договоре - лицевой договора) - та же пломба
+                if (SameLs(u.Ls, r.Auto[2]) || (u.Meter.Trim().Length > 0 && string.Compare(u.Meter.Trim(), r.Auto[3].Trim(), true) == 0)) {
                     if (!u.Spravka && r.FromSpravka) Take(r, u);
                     continue;
                 }

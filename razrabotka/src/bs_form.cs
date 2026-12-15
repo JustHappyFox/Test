@@ -305,7 +305,7 @@ public class RowList : Panel {
             List<string> lines = new List<string>();
             for (int r = 0; r < rows.Count; r++) {
                 string[] c = new string[Caps.Length];
-                for (int i = 0; i < Caps.Length; i++) c[i] = Cell(r, i).Replace("|", "/").Replace("\n", " ");
+                for (int i = 0; i < Caps.Length; i++) c[i] = Cell(r, i).Replace("|", "/").Replace("\r", "").Replace("\n", " ");
                 lines.Add(string.Join("|", c));
             }
             return string.Join("\n", lines.ToArray());
@@ -321,7 +321,8 @@ public class RowList : Panel {
                     Controls.Remove(r.Remove);
                     r.Remove.Dispose();
                 }
-                string[] lines = (value ?? "").Split('\n');
+                // \r - из сохранённого файла (перевод строки CRLF): в последней ячейке строки он остался бы хвостом
+                string[] lines = (value ?? "").Replace("\r", "").Split('\n');
                 for (int k = 0; k < lines.Length; k++) {
                     if (k > 0) AddRow(false);
                     string[] c = lines[k].Split('|');

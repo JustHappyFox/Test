@@ -98,3 +98,10 @@ runtest.sh dogovor razrabotka/tests/t_netbook.cs (run.sh/runtest.sh: SCREEN=Шx�
   `razrabotka/tools/word2007.py файл.docx`; программа тоже правит при заполнении (DocxTemplate.ForWord2007). Нумерацию
   (`<w:start w:val>` в numbering.xml, `pgNumType w:start`) не трогать. Проверка: `grep -o '<w:\(start\|end\)[ /]'` в document.xml.
 
+
+## Параллельные исполнители (Workflow, worktree) - 15.12
+- Рабочая копия исполнителя создаётся от `main` (там другой проект, программ нет): в задании ПЕРВЫМ шагом велеть
+  `git reset --hard <вершина claude/vstavka-nomerov>`, иначе он работает не с той веткой.
+- Параллельные проверки: своя папка сборки и свой дисплей - `BUILD=$SP/build_x DISP=8x` (check.sh и runtest.sh их понимают);
+  профиль тестов общий ($SP/test/profile) - при одновременных тестах настройки выгрузки могут перетираться.
+- После слияния веток: `inject.py`, `check.sh`, все тесты затронутых форм (t_plomby_*, t_bs*, t_jur_spravka_*, t_spravka_*).

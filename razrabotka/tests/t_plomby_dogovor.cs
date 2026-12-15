@@ -149,8 +149,8 @@ public static class T {
                     new string[] { "pu1_tip", "CE 208 BY S7.846.2.OR1" }, new string[] { "pu1_zav", "01234569" }, new string[] { "pu1_pokaz", "00001234" }, new string[] { "pu1_pov", "2025-2" },
                     new string[] { "pu1_plomba_vvod", "45678811" }, new string[] { "pu1_plomba_drugoe", "ДСТП 45678812" }, new string[] { "on_plomby", "1" } })
                     s.SetV(y[0], y[1]);
-                Eq("один ПУ - как раньше", s.SealsText(), "ВА № 45678811; ДСТП № 45678812");
-                Eq("один ПУ - поле «ПЛОМБЫ»", s.Compose()["ПЛОМБЫ"], "ВА № 45678811; ДСТП № 45678812");
+                Eq("один ПУ - с номером ПУ", s.SealsText(), "ПУ № 01234569: ВА № 45678811; ДСТП № 45678812");
+                Eq("один ПУ - поле «ПЛОМБЫ»", s.Compose()["ПЛОМБЫ"], "ПУ № 01234569: ВА № 45678811; ДСТП № 45678812");
                 s.AddMeter();
                 Eq("«+» - новый ПУ без пломб", s.V("pu2_plomba_vvod") + s.V("pu2_plomba_klemm") + s.V("pu2_plomba_drugoe"), "");
                 s.SetV("pu2_plomba_klemm", "45678813");

@@ -300,19 +300,20 @@ public class JurSpravkaForm : Form {
 
     // строки юр базы -> поля справки (договор, карточка, абонент, объект, адрес, счётчики)
     // 15.12: у строки счётчика - его карточка (NAB); пломбы, уже вписанные у счётчиков, при повторном поиске остаются у тех же
-    // счётчиков (по № счётчика); у счётчиков не из новой выборки - снимаются (сказано в строке под поиском)
+    // счётчиков (по № счётчика; две строки с одним № - по порядку); у счётчиков не из новой выборки - снимаются (сказано в строке
+    // под поиском)
     public void FromRows(List<JurRow> r, string what) {
         JurRow a = r[0];
-        Dictionary<string, string[]> kept = new Dictionary<string, string[]>();
+        Dictionary<string, List<string[]>> kept = new Dictionary<string, List<string[]>>();
         List<string> keptOrder = new List<string>();
         for (int i = 0; i < pu.Count; i++) {
             string[] s = new string[] { pu.Cell(i, ColKk), pu.Cell(i, ColVa), pu.Cell(i, ColOther) };
+            if ((s[0] + s[1] + s[2]).Length == 0) continue;
             string no = pu.Cell(i, 2);
-            if ((s[0] + s[1] + s[2]).Length == 0 || kept.ContainsKey(no)) continue;
-            kept[no] = s;
-            keptOrder.Add(no);
+            List<string[]> q;
+            if (!kept.TryGetValue(no, out q)) { q = new List<string[]>(); kept[no] = q; keptOrder.Add(no); }
+            q.Add(s);
         }
-        List<string> lost = new List<string>(keptOrder);
         loading = true;
         try {
             SetV("kp", a.Kp);
@@ -324,22 +325,20 @@ public class JurSpravkaForm : Form {
             SetV("adres", JurIndex.AddressOf(a));
             List<string> lines = new List<string>();
             foreach (JurRow x in r) {
-                string[] s;
+                string[] s = new string[] { "", "", "" };
                 string no = (x.Meter ?? "").Trim();
-                // номер пломбы один на счётчик: второй строке с тем же № счётчика пломбы не копируются
-                if (no.Length > 0 && kept.TryGetValue(no, out s)) { kept.Remove(no); lost.Remove(no); }
-                else s = new string[] { "", "", "" };
+                // пломбы - тому же счётчику; строк с одним № несколько - по порядку (одни и те же пломбы не повторяются)
+                List<string[]> q;
+                if (no.Length > 0 && kept.TryGetValue(no, out q) && q.Count > 0) { s = q[0]; q.RemoveAt(0); }
                 lines.Add(JurIndex.PuLine(x, ZerosFor(x.Type)) + "|" + Flat(x.Nab) + "|" + Flat(s[0]) + "|" + Flat(s[1]) + "|" + Flat(s[2]));
             }
             SetV("pu", string.Join("\n", lines.ToArray()));
         } finally { loading = false; }
         dirty = true;
         string gone = "";
-        if (lost.Count > 0) {
-            List<string> nn = new List<string>();
-            foreach (string no in lost) nn.Add(no.Length > 0 ? "№ " + no : "без номера");
-            gone = " Пломбы счётчиков не из этой выборки сняты (" + string.Join(", ", nn.ToArray()) + ").";
-        }
+        List<string> nn = new List<string>();
+        foreach (string no in keptOrder) if (kept[no].Count > 0) nn.Add(no.Length > 0 ? "№ " + no : "без номера");
+        if (nn.Count > 0) gone = " Пломбы счётчиков не из этой выборки сняты (" + string.Join(", ", nn.ToArray()) + ").";
         Found("Из юр базы (" + what + "): " + a.Contract + "; счётчиков: " + r.Count + ". Проверьте объект, адрес и показания." + gone, true);
         head.Text = "Справка юр " + V("kp") + (V("nab").Length > 0 ? "/" + V("nab") : "");
         LayoutCards();
@@ -700,9 +699,8 @@ public class JurSpravkaForm : Form {
         if (V("dve") == "1") DocxTemplate.TwoCopies(output);
     }
 
-    // пломбы строкой: один счётчик в справке - как раньше: «ВА № 45678801; КК № 45678802; ДСТП № 45678803»;
-    // 15.12: счётчиков несколько - по счётчикам, каждый с новой строки: «ПУ № 01234567: ВА № ...; КК № ...» (без номера - «ПУ 2: »);
-    // счётчики без пломб пропускаются
+    // пломбы строкой, 15.12: по счётчикам, у каждой пломбы видно её ПУ (и при одном счётчике), каждый счётчик с новой строки:
+    // «ПУ № 01234567: ВА № ...; КК № ...» (без номера - «ПУ 2: »); счётчики без пломб пропускаются
     public string SealsText() {
         List<int> rows = DocRows();
         List<string> groups = new List<string>();
@@ -710,7 +708,6 @@ public class JurSpravkaForm : Form {
             int i = rows[k];
             string g = SealGroup(pu.Cell(i, ColVa), pu.Cell(i, ColKk), pu.Cell(i, ColOther));
             if (g.Length == 0) continue;
-            if (rows.Count == 1) return g;
             string no = pu.Cell(i, 2);
             groups.Add((no.Length > 0 ? "ПУ № " + no : "ПУ " + (k + 1)) + ": " + g);
         }
