@@ -162,6 +162,7 @@ public class JurSpravkaForm : Form {
             new bool[] { false, true, false, true, true, false, true, false, false, false },
             new string[] { null, null, null, "3х230/400", "5(100)", "000000,00", null, null, "-", "1" });
         pu.Name = "pu";
+        pu.SetPicker(1, delegate(string cur) { return MeterPickDialog.Ask(this, lists, cur); });
         pu.Changed += delegate { if (loading) return; dirty = true; RefreshState(); };
         pu.Resized += delegate { LayoutCards(); };
         c.Grid.Row(F(null, pu, 0));

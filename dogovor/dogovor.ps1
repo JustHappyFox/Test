@@ -28026,6 +28026,11 @@ public class RowList : Panel {
     public event EventHandler Resized;
     public delegate void CellEdit(int row, int col);
     public event CellEdit Edited;      // поле строки поменяли руками (для подстановок вроде r0 по марке кабеля)
+    // 15.12: тип счётчика по частям, как в договоре: в списке поля первая строка «Выбрать по частям…» - окно модель -> корпус ->
+    // модификация (справочник [Счётчики]); выбранный полный тип встаёт в поле
+    public delegate string Picker(string current);
+    public const string PickText = "Выбрать по частям (модель, корпус, модификация)…";
+    readonly Picker[] pickers;
 
     public RowList(string[] caps, int[] widths, bool[] combo, string[] defaults) {
         Caps = caps;
@@ -28034,6 +28039,7 @@ public class RowList : Panel {
         this.defaults = defaults;
         items = new List<string>[caps.Length];
         for (int i = 0; i < caps.Length; i++) items[i] = new List<string>();
+        pickers = new Picker[caps.Length];
         BackColor = Color.Transparent;
         heads = new Label[caps.Length];
         for (int i = 0; i < caps.Length; i++) {
@@ -28104,15 +28110,26 @@ public class RowList : Panel {
     }
     public int Count { get { return rows.Count; } }
 
+    public void SetPicker(int col, Picker p) { pickers[col] = p; SetItems(col, items[col]); }
+
+    List<string> ItemsFor(int col) {
+        if (pickers[col] == null) return items[col];
+        List<string> r = new List<string>();
+        r.Add(PickText);
+        foreach (string x in items[col]) if (x != PickText) r.Add(x);
+        return r;
+    }
+
     public void SetItems(int col, List<string> list) {
         items[col] = new List<string>(list);
+        items[col].Remove(PickText);
         quiet = true;
         try {
             foreach (Row r in rows) {
                 Combo c = r.Cells[col] as Combo;
                 if (c == null) continue;
                 string t = c.Text;
-                c.SetItems(items[col]);
+                c.SetItems(ItemsFor(col));
                 if (c.Text != t) c.Text = t;
             }
         } finally { quiet = false; }
@@ -28123,13 +28140,33 @@ public class RowList : Panel {
         r.Cells = new Control[Caps.Length];
         for (int i = 0; i < Caps.Length; i++) {
             Control c;
-            if (combo[i]) { Combo cb = new Combo(true, false); cb.SetItems(items[i]); c = cb; }
+            if (combo[i]) { Combo cb = new Combo(true, false); cb.SetItems(ItemsFor(i)); c = cb; }
             else c = Ui.Text(1);
             if (withDefaults && defaults != null && i < defaults.Length && defaults[i] != null) c.Text = defaults[i];
             Control cc = c;
             int col = i;
             Row row = r;
+            string last = c.Text;
+            bool picking = false;
             EventHandler h = delegate {
+                // «Выбрать по частям…»: в поле - прежнее значение, окно выбора - после события (менять текст списка в его событии нельзя)
+                if (pickers[col] != null && cc.Text == PickText) {
+                    if (picking) return;
+                    picking = true;
+                    string prev = last;
+                    MethodInvoker open = delegate {
+                        try {
+                            quiet = true;
+                            // выбор строки сбросить: иначе повторный выбор «по частям» (та же строка списка) не даёт события
+                            try { ComboBox cbx = cc as ComboBox; if (cbx != null) cbx.SelectedIndex = -1; cc.Text = prev; } finally { quiet = false; }
+                            string got = pickers[col](prev);
+                            if (got != null && got.Trim().Length > 0) cc.Text = got.Trim();
+                        } finally { picking = false; }
+                    };
+                    if (IsHandleCreated) BeginInvoke(open); else open();
+                    return;
+                }
+                last = cc.Text;
                 if (quiet) return;
                 if (Edited != null) Edited(rows.IndexOf(row), col);
                 Fire();
@@ -28298,6 +28335,64 @@ public class RowList : Panel {
                 }
             } finally { quiet = false; }
             Relayout();
+        }
+    }
+}
+
+// 15.12: тип счётчика по частям в таблицах ПУ (пакет юр лица, справка юр, справка в РГ) - как в договоре и справке:
+// модель -> корпус -> модификация из справочника [Счётчики], в конце каждого списка «свое»; полный тип собирается сам, его можно поправить
+public static class MeterPickDialog {
+    public static string Ask(IWin32Window owner, Lists lists, string current) {
+        using (Form f = new Form()) {
+            f.Text = "Тип счётчика по частям";
+            f.Font = St.Base;
+            f.BackColor = St.Surface;
+            f.FormBorderStyle = FormBorderStyle.FixedDialog;
+            f.StartPosition = FormStartPosition.CenterParent;
+            f.MaximizeBox = f.MinimizeBox = false;
+            f.ShowInTaskbar = false;
+            f.ClientSize = new Size(560, 330);
+            Label help = Ui.Caption("Как в договоре: выберите модель, корпус и модификацию (справочник [Счётчики]); «свое» - вписать своё. " +
+                "Полный тип собирается сам - его можно поправить.");
+            help.SetBounds(16, 10, 528, 44);
+            help.TextAlign = ContentAlignment.TopLeft;
+            f.Controls.Add(help);
+            Combo model = new Combo(true, false), korpus = new Combo(true, false), modif = new Combo(true, false);
+            TextBox tip = Ui.Text(1);
+            string[] caps = { "Модель", "Тип корпуса", "Модификация", "Полный тип (в документ)" };
+            Control[] ctl = { model, korpus, modif, tip };
+            for (int i = 0; i < ctl.Length; i++) {
+                Label l = Ui.Caption(caps[i]);
+                l.SetBounds(16, 62 + i * 50, 528, 20);
+                ctl[i].SetBounds(16, 82 + i * 50, 528, Ui.InputHeightCached);
+                f.Controls.Add(l); f.Controls.Add(ctl[i]);
+            }
+            MeterPick pick = new MeterPick(lists, model, korpus, modif, tip);
+            string cur = (current ?? "").Trim();
+            if (cur == RowList.PickText) cur = "";
+            MeterType known = pick.Known(cur);
+            if (known != null) { model.Text = known.Model; korpus.Text = known.Case; modif.Text = known.Mod; }
+            tip.Text = cur;
+            pick.Loaded();
+            Combo[] parts = { model, korpus, modif };
+            for (int i = 0; i < parts.Length; i++) {
+                int lv = i;
+                EventHandler h = delegate { pick.Changed(lv); };
+                parts[i].TextChanged += h;
+                parts[i].SelectedIndexChanged += h;
+            }
+            Button ok = Ui.Button("Поставить", true), no = Ui.Button("Отмена", false);
+            ok.SetBounds(f.ClientSize.Width - 16 - 130 - 8 - 110, f.ClientSize.Height - 16 - 34, 130, 34);
+            no.SetBounds(f.ClientSize.Width - 16 - 110, f.ClientSize.Height - 16 - 34, 110, 34);
+            ok.DialogResult = DialogResult.OK;
+            no.DialogResult = DialogResult.Cancel;
+            f.AcceptButton = ok;
+            f.CancelButton = no;
+            f.Controls.Add(ok); f.Controls.Add(no);
+            f.Shown += delegate { model.Focus(); };
+            if (f.ShowDialog(owner) != DialogResult.OK) return null;
+            string r = tip.Text.Trim();
+            return r.Length > 0 ? r : null;
         }
     }
 }
@@ -28618,6 +28713,7 @@ public class BsForm : Form {
             new bool[] { true, true, false, true, true, false, true, false, false, false, false, true },
             new string[] { "ЩУЭ", null, null, "3х230/400", "5(100)", "000000,00", null, null, "-", "-", "1", "6+2" });
         pu.Name = "pu";
+        pu.SetPicker(1, delegate(string cur) { return MeterPickDialog.Ask(this, lists, cur); });
         // 05.12: объект без счётчика (светофор и т.п.) - расчёт по установленной мощности (раздел «Мощность»); в справке и доп. соглашении
         // вместо счётчика - «прибор учёта отсутствует». 10.12: пакет всегда целиком (все 5 документов) - галочки документов не трогает
         c.Grid.Row(F(null, X("bez_pu", "Без прибора учёта - расчёт по установленной мощности (нагрузка, Ки, время - в разделе «Мощность»)"), 0));
@@ -31547,6 +31643,7 @@ public class UdalenieForm : Form {
         pu = new RowList(new string[] { "Тип счётчика", "№ счётчика", "Поверка (г.п.)", "Показания" }, new int[] { 0, 14, 10, 14 },
             new bool[] { true, false, false, false }, null);
         pu.Name = "pu";
+        pu.SetPicker(0, delegate(string cur) { return MeterPickDialog.Ask(this, lists, cur); });
         pu.Changed += delegate {
             if (loading) return;
             // «+» в приборах учёта - и строка потребителя (адрес - как у первого, лицевой - вписать); убрать лишнего - «×»
@@ -33250,6 +33347,7 @@ public class JurSpravkaForm : Form {
             new bool[] { false, true, false, true, true, false, true, false, false, false },
             new string[] { null, null, null, "3х230/400", "5(100)", "000000,00", null, null, "-", "1" });
         pu.Name = "pu";
+        pu.SetPicker(1, delegate(string cur) { return MeterPickDialog.Ask(this, lists, cur); });
         pu.Changed += delegate { if (loading) return; dirty = true; RefreshState(); };
         pu.Resized += delegate { LayoutCards(); };
         c.Grid.Row(F(null, pu, 0));

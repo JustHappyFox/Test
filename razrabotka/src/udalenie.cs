@@ -136,6 +136,7 @@ public class UdalenieForm : Form {
         pu = new RowList(new string[] { "Тип счётчика", "№ счётчика", "Поверка (г.п.)", "Показания" }, new int[] { 0, 14, 10, 14 },
             new bool[] { true, false, false, false }, null);
         pu.Name = "pu";
+        pu.SetPicker(0, delegate(string cur) { return MeterPickDialog.Ask(this, lists, cur); });
         pu.Changed += delegate {
             if (loading) return;
             // «+» в приборах учёта - и строка потребителя (адрес - как у первого, лицевой - вписать); убрать лишнего - «×»
