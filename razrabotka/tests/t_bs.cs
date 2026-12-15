@@ -1,4 +1,5 @@
 // Проверка 20.11: форма БС - вымышленные данные, 2 ПУ, линия, пломбы, схема; формирование пакета из 5 документов
+// 15.12: пломбы - в строке своего счётчика (pu: 12 - КК, 13 - ВА, 14 - другие); здесь все у первого счётчика - строка как раньше
 using System; using System.Windows.Forms; using System.Reflection; using System.IO;
 public static class T {
     static BindingFlags BF = BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Public;
@@ -19,9 +20,9 @@ public static class T {
                     new string[] { "selsovet", "Пробный" }, new string[] { "np", "Тестовка" }, new string[] { "ulica", "Лесная" }, new string[] { "dom", "в районе дома №5" },
                     new string[] { "pitanie", "КТПБ-0001" }, new string[] { "data_razgr", "21.09.2026" }, new string[] { "mesto", "РП-100" },
                     new string[] { "liniya", "КЛ-0,4 кВ: РП-100 - ЩУНИ БС-0001 АВБбШв-1 5х16 L=50м." },
-                    new string[] { "pu", "ЩУЭ|МЭС-3-5/100-1/3/А|1234567890|3х230/400|5(100)|000000,00|1|2026|-|-|1\nЩУНИ|МЭС-3-5/100-1/3/А|1234567891|3х230/400|5(100)|000010,50|2|2025|-|-|1" },
+                    new string[] { "pu", "ЩУЭ|МЭС-3-5/100-1/3/А|1234567890|3х230/400|5(100)|000000,00|1|2026|-|-|1||1111111|2222222, 2222223|\nЩУНИ|МЭС-3-5/100-1/3/А|1234567891|3х230/400|5(100)|000010,50|2|2025|-|-|1" },
                     new string[] { "moshn", "ЩУЭ|20|-|24 ч/сут.|Без выходных\nЩУНИ|5|-|24 ч/сут.|Без выходных" },
-                    new string[] { "plomba_klemm", "1111111" }, new string[] { "plomba_vvod", "2222222, 2222223" }, new string[] { "va_tok", "63" },
+                    new string[] { "va_tok", "63" },
                     new string[] { "minus_on", "1" }, new string[] { "minus_x", "33333333" }, new string[] { "minus_y", "44444444" },
                     new string[] { "shema", shema }, new string[] { "nach_dolzh", Environment.GetEnvironmentVariable("T_DOLZH") ?? "Начальник ГРП" } };
                 foreach (string[] x in v) b.SetV(x[0], x[1]);
