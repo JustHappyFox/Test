@@ -113,7 +113,8 @@ public static class T {
                 Console.WriteLine("--- абонент из памяти, сохранение, новый по образцу");
                 b.SetV("abonent", "ООО «Тестовая связь»"); b.SetV("dog_nom", "12345"); b.SetV("dog_data", "01.02.2015"); b.SetV("tel", "+375 29 000-00-00");
                 Type(pu, 1, 2, "22222222");
-                b.SetV("plomba_klemm", "1111111");
+                Type(pu, 0, 12, "1111111");          // 15.12: пломбы - в строке своего счётчика (КК первого, другие второго)
+                Type(pu, 1, 14, "ИК 1111112");
                 string dir = b.Save(false, false);
                 Console.WriteLine("   сформирован: " + (dir != null ? Path.GetFileName(dir) : "НЕТ"));
                 b.Clear();
@@ -122,7 +123,8 @@ public static class T {
                 string file = Path.Combine(BsForm.DataFolder(here), Path.GetFileName(dir) + ".txt");
                 b.LoadSample(file);
                 Eq("образец: абонент и договор", b.V("abonent") + " " + b.V("dog_nom"), "ООО «Тестовая связь» 12345");
-                Eq("образец: объект, адрес, питание - пусто", b.V("obekt") + b.V("np") + b.V("dom") + b.V("pitanie") + b.V("mesto") + b.V("plomba_klemm"), "");
+                Eq("образец: объект, адрес, питание - пусто", b.V("obekt") + b.V("np") + b.V("dom") + b.V("pitanie") + b.V("mesto"), "");
+                Eq("образец: пломбы счётчиков - пусто", ((RowList)pu).Cell(0, 12) + ((RowList)pu).Cell(0, 13) + ((RowList)pu).Cell(0, 14) + ((RowList)pu).Cell(1, 14) + b.V("plomby"), "");
                 Eq("образец: счётчики - тип есть, № нет", ((RowList)pu).Cell(0, 1) + "|" + ((RowList)pu).Cell(0, 2) + "|" + ((RowList)pu).Cell(1, 2), "Тестовый-3Ф||");
                 Eq("образец: схема учёта", b.V("pot_uchet"), "через ТТ");
                 Eq("образец: мощность осталась", ((RowList)moshn).Cell(0, 1), "20");

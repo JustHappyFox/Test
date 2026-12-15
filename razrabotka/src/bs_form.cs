@@ -408,7 +408,9 @@ public class BsForm : Form {
     int obLen, puCount = 1;
     string savedName;
     RowList pu, moshn, linii, trafo2;     // trafo2 - 30.11: ещё трансформаторы (Т-2, Т-3 ...)
-    Seals seals;
+    // 15.12: пломбы - в строке своего счётчика: столбцы pu в конце (0-11 - данные счётчика, их номера заняты)
+    const int PlKK = 12, PlVA = 13, PlDr = 14;
+    readonly Label plNote = new Label();
     readonly Dictionary<string, string> autos = new Dictionary<string, string>();
     static readonly string[] Composed = { "adres", "adres_kr", "obekt_full", "obekt_adres", "potr", "plomby", "minus", "paket", "inzh_fio", "liniya", "mesto", "akt_dop" };
     static readonly string[] AddrKeys = { "obl", "rayon", "selsovet", "np_tip", "np", "ulica_tip", "ulica", "dom" };
@@ -547,7 +549,8 @@ public class BsForm : Form {
         if (key == "moshn") return moshn.Value;
         if (key == "linii") return linii.Value;
         if (key == "trafo2") return trafo2.Value;
-        if (key == "plomba_drugoe") return seals.Value;
+        int pc = PlCol(key);
+        if (pc >= 0) return pu.Cell(0, pc);
         Control c;
         if (!inp.TryGetValue(key, out c)) return "";
         if (c is Seg) return ((Seg)c).Value;
@@ -558,11 +561,17 @@ public class BsForm : Form {
 
     public void SetV(string key, string v) {
         v = v ?? "";
-        if (key == "pu") { pu.Value = v; if (!loading) RefreshState(); return; }
+        if (key == "pu") { pu.Value = v; PlNote(); if (!loading) { Compose("plomby"); RefreshState(); } return; }
         if (key == "moshn") { moshn.Value = v; if (!loading) RefreshState(); return; }
         if (key == "linii") { linii.Value = v; KabelNote(); PotNote(); if (!loading) { Compose("liniya"); RefreshState(); } return; }
         if (key == "trafo2") { trafo2.Value = v; TrNote(); PotNote(); return; }
-        if (key == "plomba_drugoe") { seals.Value = v; return; }
+        int pc = PlCol(key);
+        if (pc >= 0) {
+            pu.SetCell(0, pc, v);
+            PlNote();
+            if (!loading) { dirty = true; Compose("plomby"); RefreshState(); }
+            return;
+        }
         Control c;
         if (!inp.TryGetValue(key, out c)) return;
         if (c is Seg) ((Seg)c).Value = v;
@@ -572,6 +581,14 @@ public class BsForm : Form {
             if (DateTime.TryParseExact(v, "dd.MM.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out d)) ((DateBox)c).Value = d;
         } else if (c is Combo) ((Combo)c).Value = v;
         else c.Text = v;
+    }
+
+    // 15.12: общих полей пломб больше нет; старые ключи (пакеты прежних версий, сценарии заполнения) - пломбы первого счётчика
+    static int PlCol(string key) {
+        if (key == "plomba_klemm") return PlKK;
+        if (key == "plomba_vvod") return PlVA;
+        if (key == "plomba_drugoe") return PlDr;
+        return -1;
     }
 
     Cell F(string caption, Control c, int chars) {
@@ -703,10 +720,13 @@ public class BsForm : Form {
         cards.Add(c);
         // показания - всегда цифрами: новый счётчик - нули по разрядности (Разр.: «6+2» - 6 целых и 2 после запятой -> 000000,00);
         // К расч - сам по ТТ и ТН («150/5» -> 30); разрядность запоминается по типу счётчика
-        pu = new RowList(new string[] { "Точка учёта", "Тип счётчика", "№ счётчика", "U, В", "I, А", "Показания", "Пов. кв.", "Пов. год", "ТТ тока", "ТН", "К расч", "Разр." },
-            new int[] { 8, 0, 11, 9, 7, 9, 5, 5, 10, 6, 4, 5 },        // ТТ тока шире: «ТОП-0,66 150/5» (учёт с трансформаторами)
-            new bool[] { true, true, false, true, true, false, true, false, false, false, false, true },
-            new string[] { "ЩУЭ", null, null, "3х230/400", "5(100)", "000000,00", null, null, "-", "-", "1", "6+2" });
+        // 15.12: пломбы - в строке своего счётчика (столбцы в конце: КК, ВА, другие), в акт и в отчёт пломб - с этим счётчиком;
+        // КК и ВА - по 10 знаков, «другие» - остаток линии (узкий экран: строка счётчика в две линии, пломбы - во второй)
+        pu = new RowList(new string[] { "Точка учёта", "Тип счётчика", "№ счётчика", "U, В", "I, А", "Показания", "Пов. кв.", "Пов. год", "ТТ тока", "ТН", "К расч", "Разр.",
+                "КК (пломбы)", "ВА (пломбы)", "Другие пломбы (ИК 333; ДСТП 444)" },
+            new int[] { 8, 0, 11, 9, 7, 9, 5, 5, 10, 6, 4, 5, 10, 10, 0 },        // ТТ тока шире: «ТОП-0,66 150/5» (учёт с трансформаторами)
+            new bool[] { true, true, false, true, true, false, true, false, false, false, false, true, false, false, false },
+            new string[] { "ЩУЭ", null, null, "3х230/400", "5(100)", "000000,00", null, null, "-", "-", "1", "6+2", null, null, null });
         pu.Name = "pu";
         pu.SetPicker(1, delegate(string cur) { return MeterPickDialog.Ask(this, lists, cur); });
         // 05.12: объект без счётчика (светофор и т.п.) - расчёт по установленной мощности (раздел «Мощность»); в справке и доп. соглашении
@@ -722,7 +742,7 @@ public class BsForm : Form {
             if (col == 8 || col == 9) KFor(row);
             if (col == 3 || col == 4 || col == 8) UchetFromPu(row);
         };
-        pu.Changed += delegate { if (!loading) PuAdded(); };
+        pu.Changed += delegate { if (!loading) PuAdded(); PlNote(); };
         c.Grid.Row(F(null, pu, 0));
         c.Grid.Row(F(null, X("minus_on", "Строка в акте: «Данные прибора учёта № ... минусуются от данных прибора учёта № ...»"), 0));
         c.Grid.Row(F("минусуется ПУ №", T("minus_x", null), 14), F("от данных ПУ №", T("minus_y", null), 14), F("Строка в акте (собирается сама)", T("minus", null), 0));
@@ -741,16 +761,15 @@ public class BsForm : Form {
         c.Grid.Row(F("Разрешённая мощность, кВт (без счётчика - в доп. соглашение)", T("razr_moshn", "1,5"), 24));
         Field("moshn", "Мощность", c.Name);
 
-        c = new Card("Пломбы", "в акт («Клемная крышка ... опломбирована пломбой ...») и в отчёт пломб", 4);
+        // 15.12: номера пломб - в строке своего счётчика («Приборы учёта»: КК, ВА, другие); здесь - общее (маркировка, ток ВА) и строка в акт
+        c = new Card("Пломбы", "в акт («Клемная крышка ... опломбирована пломбой ...») и в отчёт пломб - по счётчикам", 4);
         cards.Add(c);
-        seals = new Seals();
-        seals.Name = "plomba_drugoe";
-        seals.Changed += delegate { if (loading) return; dirty = true; Compose("plomby"); RefreshState(); };
-        seals.Resized += delegate { LayoutCards(); };
-        c.Grid.Row(F("Маркировка", C("plomba_marka", "МЭСБ"), 8), F("КК - клеммная крышка (номера через запятую)", T("plomba_klemm", null), 0),
-            F("ВА - вводной автомат (номера)", T("plomba_vvod", null), 0), F("Ток ВА, А", C("va_tok", "63"), 6));
-        c.Grid.Row(F("Другие пломбы (место | номер)", seals, 0));
-        c.Grid.Row(F("Пломбы в акте (собирается само, можно поправить)", T("plomby", null), 0));
+        plNote.Font = St.Small;
+        plNote.ForeColor = St.Hint;
+        c.Grid.Row(F("Маркировка", C("plomba_marka", "МЭСБ"), 8), F("Ток ВА, А", C("va_tok", "63"), 6), F(null, plNote, 0));
+        TextBox pl = Ui.Text(3);
+        Reg("plomby", pl);
+        c.Grid.Row(F("Пломбы в акте (собирается само по счётчикам: «тип № номер: пломбы»; можно поправить)", pl, 0));
 
         c = new Card("Доп. соглашение", "пункт 1, тарифная группа, ТРЭТ, примечание - варианты пополняются в справочнике", 4);
         cards.Add(c);
@@ -836,7 +855,6 @@ public class BsForm : Form {
             List<string> vo = new List<string>();
             foreach (string[] x in Presets) vo.Add(x[0]);
             Items("vid_obekta", vo);
-            seals.SetPlaces(lists.Get("Места пломб"));
         } finally { loading = was; }
     }
 
@@ -1704,7 +1722,7 @@ public class BsForm : Form {
     void SetAuto(string key, string v) {
         // поле, которое не правили руками, - следует за источником
         string old;
-        if (autos.TryGetValue(key, out old) && V(key) != old) return;
+        if (autos.TryGetValue(key, out old) && V(key).Replace("\r\n", "\n") != old.Replace("\r\n", "\n")) return;
         bool was = loading;
         loading = true;
         try { SetV(key, v); } finally { loading = was; }
@@ -1814,19 +1832,94 @@ public class BsForm : Form {
         return string.Join(" ", w, 0, Math.Min(3, w.Length));
     }
 
-    // «МЭСБ 4948093; ВА(63)-МЭСБ 4948094, МЭСБ 4948095;»
-    string SealsText() {
+    // пломбы одного счётчика (строка pu): «МЭСБ 4948093; ВА(63)-МЭСБ 4948094, МЭСБ 4948095; ИК-МЭСБ 4948096;» - как прежняя общая строка
+    string SealsOf(int row) {
         string mk = V("plomba_marka");
         string pre = mk.Length > 0 ? mk + " " : "";
         List<string> parts = new List<string>();
-        List<string> kk = SealRegistry.Numbers(V("plomba_klemm")), va = SealRegistry.Numbers(V("plomba_vvod"));
+        List<string> kk = SealRegistry.Numbers(pu.Cell(row, PlKK)), va = SealRegistry.Numbers(pu.Cell(row, PlVA));
         if (kk.Count > 0) parts.Add(Join(pre, kk));
         if (va.Count > 0) parts.Add("ВА" + (V("va_tok").Length > 0 ? "(" + V("va_tok") + ")" : "") + "-" + Join(pre, va));
-        foreach (string[] s in Seals.Parse(V("plomba_drugoe"))) {
+        foreach (string[] s in Seals.Parse(pu.Cell(row, PlDr))) {
             List<string> n = SealRegistry.Numbers(s[1]);
             if (n.Count > 0) parts.Add(s[0] + "-" + Join(pre, n));
         }
         return parts.Count == 0 ? "" : string.Join("; ", parts.ToArray()) + ";";
+    }
+
+    // счётчик строки pu в акте - «тип № номер» (как «ПУТИПНОМ1»); ни типа, ни номера - «ПУ 2»
+    string MeterOf(int row) {
+        string tp = pu.Cell(row, 1), n = pu.Cell(row, 2);
+        string r = (tp + (n.Length > 0 ? " № " + n : "")).Trim();
+        return r.Length > 0 ? r : "ПУ " + (row + 1);
+    }
+
+    // 15.12: «Пломбы в акте». Пломбы только у первого счётчика (один счётчик) - одной строкой, как раньше; есть у других -
+    // по счётчикам, каждый с новой строки: «тип № номер: пломбы» (счётчик без пломб - пропуск)
+    string SealsText() {
+        List<string> lines = new List<string>();
+        bool others = false;
+        for (int i = 0; i < pu.Count; i++) {
+            string s = SealsOf(i);
+            if (s.Length == 0) continue;
+            if (i > 0) others = true;
+            lines.Add(MeterOf(i) + ": " + s);
+        }
+        if (lines.Count == 0) return "";
+        return others ? string.Join("\r\n", lines.ToArray()) : SealsOf(0);
+    }
+
+    // строки «Пломбы в акте» (собранные или поправленные руками): [счётчик, пломбы]; строка без «счётчик: » - пломбы счётчика first
+    public static List<string[]> SealLines(string plomby, string first) {
+        List<string[]> r = new List<string[]>();
+        foreach (string raw in (plomby ?? "").Replace("\r", "").Split('\n')) {
+            string line = raw.Trim();
+            if (line.Length == 0) continue;
+            int c = line.IndexOf(": ");
+            if (c > 0) r.Add(new string[] { line.Substring(0, c).Trim(), line.Substring(c + 2).Trim() });
+            else r.Add(new string[] { first, line });
+        }
+        return r;
+    }
+
+    // поле «ПЛОМБЫ» акта: пломбы первого счётчика, дальше - с новой строки такое же предложение на каждый следующий счётчик
+    // (head «тип № номер» mid «пломбы» tail - слова абзаца шаблона вокруг «ПУТИПНОМ1» и «ПЛОМБЫ»)
+    public static string AktSeals(List<string[]> lines, string head, string mid, string tail) {
+        if (lines.Count == 0) return "";
+        StringBuilder sb = new StringBuilder(lines[0][1]);
+        for (int k = 1; k < lines.Count; k++) sb.Append(tail).Append('\n').Append(head).Append(lines[k][0]).Append(mid).Append(lines[k][1]);
+        return sb.ToString();
+    }
+
+    // есть ли пломбы в строках счётчиков (пакет новой версии)
+    bool SealsInRows() {
+        for (int i = 0; i < pu.Count; i++) if (pu.Cell(i, PlKK).Length > 0 || pu.Cell(i, PlVA).Length > 0 || pu.Cell(i, PlDr).Length > 0) return true;
+        return false;
+    }
+
+    // повтор номера пломбы в пакете (у двух счётчиков или дважды у одного) - в отчёт пломб он попадёт один раз; подсказка - красным
+    void PlNote() {
+        Dictionary<string, bool> seen = new Dictionary<string, bool>();
+        List<string> rep = new List<string>();
+        for (int i = 0; i < pu.Count; i++) {
+            List<string> nums = SealRegistry.Numbers(pu.Cell(i, PlKK));
+            nums.AddRange(SealRegistry.Numbers(pu.Cell(i, PlVA)));
+            foreach (string[] s in Seals.Parse(pu.Cell(i, PlDr))) nums.AddRange(SealRegistry.Numbers(s[1]));
+            foreach (string n in nums) {
+                if (!seen.ContainsKey(n)) seen[n] = true;
+                else if (!rep.Contains(n)) rep.Add(n);
+            }
+        }
+        string was = plNote.Text;
+        if (rep.Count > 0) {
+            plNote.Text = "Повтор номера пломбы: " + string.Join(", ", rep.ToArray()) + " - номер пломбы один на один счётчик, проверьте";
+            plNote.ForeColor = St.Bad;
+        } else {
+            plNote.Text = "Номера пломб - в разделе «Приборы учёта», в строке своего счётчика: КК (клеммная крышка), ВА (вводной автомат), " +
+                "другие («ИК 333; ДСТП 444»)";
+            plNote.ForeColor = St.Hint;
+        }
+        if (plNote.Text != was && was.Length > 0 && IsHandleCreated) BeginInvoke(new MethodInvoker(LayoutCards));   // высота подсказки другая
     }
 
     static string Join(string pre, List<string> nums) {
@@ -2003,7 +2096,7 @@ public class BsForm : Form {
             moshn.Value = "";
             linii.Value = "";
             trafo2.Value = "";
-            seals.Value = "";
+            PlNote();
             SetV("obl", memory.Get("БСОбласть", First(lists.Get("БС: область"))));
             SetV("rayon", memory.Get("БСРайон", First(lists.Get("БС: район"))));
             SetV("np_tip", "д.");
@@ -2066,7 +2159,7 @@ public class BsForm : Form {
         d["moshn"] = moshn.Value;
         d["linii"] = linii.Value;
         d["trafo2"] = trafo2.Value;
-        d["plomba_drugoe"] = seals.Value;
+        // 15.12: пломбы - только в строках pu (общих plomba_klemm / plomba_vvod / plomba_drugoe не пишем: в отчёте пломб был бы повтор)
         return d;
     }
 
@@ -2089,7 +2182,14 @@ public class BsForm : Form {
         loading = true;
         try {
             foreach (string k in new List<string>(inp.Keys)) { string v; if (d.TryGetValue(k, out v)) SetV(k, v); }
-            foreach (string k in new string[] { "pu", "moshn", "linii", "trafo2", "plomba_drugoe" }) { string v; if (d.TryGetValue(k, out v)) SetV(k, v); }
+            foreach (string k in new string[] { "pu", "moshn", "linii", "trafo2" }) { string v; if (d.TryGetValue(k, out v)) SetV(k, v); }
+            // 15.12: пакет прежней версии - общие пломбы (КК, ВА, другие) к первому счётчику; сохранится уже по счётчикам
+            if (!SealsInRows())
+                foreach (string k in new string[] { "plomba_klemm", "plomba_vvod", "plomba_drugoe" }) {
+                    string v;
+                    if (d.TryGetValue(k, out v)) pu.SetCell(0, PlCol(k), v.Replace("\r", "").Replace("\n", "; ").Trim());   // ячейка - одна строка
+                }
+            PlNote();
             // пакет, сохранённый раньше: вид объекта - по наименованию (без подстановок), у зарядных станций тип зарядок - Mode 3
             if (V("vid_obekta").Length == 0) SetV("vid_obekta", VidOf(V("obekt")));
             if (V("vid_obekta") == Presets[1][0] && V("ezs_tip").Length == 0) SetV("ezs_tip", "Mode 3");
@@ -2128,13 +2228,17 @@ public class BsForm : Form {
         string name = Path.GetFileNameWithoutExtension(file);
         loading = true;
         try {
-            foreach (string k in new string[] { "obekt", "kod", "selsovet", "np", "ulica", "dom", "pitanie", "shema", "plomba_klemm", "plomba_vvod",
+            foreach (string k in new string[] { "obekt", "kod", "selsovet", "np", "ulica", "dom", "pitanie", "shema",
                     "minus_x", "minus_y", "pot_test", "ezs_kol", "ezs_kon" }) SetV(k, "");
             foreach (string k in Composed) SetV(k, "");
             SetV("minus_on", "");
-            seals.Value = "";
             foreach (string k in new string[] { "data_razgr", "data_pu", "data_podp", "data_akt" }) ((DateBox)inp[k]).Value = DateTime.Today;
-            for (int i = 0; i < pu.Count; i++) { pu.SetCell(i, 2, ""); pu.SetCell(i, 5, Zeros(pu.Cell(i, 11))); pu.SetCell(i, 6, ""); pu.SetCell(i, 7, ""); }
+            // счётчики: № , показания, поверка и пломбы (номера пломб у каждого объекта свои) - заново
+            for (int i = 0; i < pu.Count; i++) {
+                pu.SetCell(i, 2, ""); pu.SetCell(i, 5, Zeros(pu.Cell(i, 11))); pu.SetCell(i, 6, ""); pu.SetCell(i, 7, "");
+                pu.SetCell(i, PlKK, ""); pu.SetCell(i, PlVA, ""); pu.SetCell(i, PlDr, "");
+            }
+            PlNote();
             for (int i = 0; i < linii.Count; i++) { linii.SetCell(i, 2, ""); linii.SetCell(i, 4, ""); }
             ResetAutos();
             ComposeAll();
@@ -2160,6 +2264,9 @@ public class BsForm : Form {
     }
 
     const string ShemaName = "Схема питания";
+    // слова предложения о пломбах в акте (шаблон bs_akt.docx; свой шаблон - слова из него, AktWords)
+    const string AktHead = "Клемная крышка прибора учета ", AktMid = " опломбирована пломбой ";
+    List<string[]> aktSeals = new List<string[]>();
 
     void SaveData(string name) {
         string dir = DataFolder(here);
@@ -2168,7 +2275,7 @@ public class BsForm : Form {
         sb.Append("# Данные пакета БС для программы «Оформление договора» (открыть заново, пломбы - в отчёт пломб)\r\n");
         sb.Append("сохранён=").Append(DateTime.Now.ToString("dd.MM.yyyy HH:mm")).Append("\r\n");
         foreach (KeyValuePair<string, string> kv in Data()) sb.Append(kv.Key).Append('=').Append(Memory.Escape(kv.Value)).Append("\r\n");
-        // для отчёта пломб: дата, договор, № учёта (первый счётчик), адрес - как у договоров
+        // для отчёта пломб: дата, договор, адрес - как у договоров; № учёта у пломбы - её счётчика (строка pu), pu1_zav - пакетам прежних версий
         sb.Append("data=").Append(Memory.Escape(V("data_akt"))).Append("\r\n");
         sb.Append("pu1_zav=").Append(Memory.Escape(pu.Cell(0, 2))).Append("\r\n");
         string file = Path.Combine(dir, name + ".txt"), tmp = file + ".tmp";
@@ -2284,6 +2391,14 @@ public class BsForm : Form {
         if (V("bez_pu") == "1") v["ПУТИПНОМ1"] = "";
         else if (puRows.Count > 0) v["ПУТИПНОМ1"] = puRows[0]["ПУТИП"] + (puRows[0]["ПУНОМЕР"].Length > 0 ? " № " + puRows[0]["ПУНОМЕР"] : "");
         else v["ПУТИПНОМ1"] = "";
+        // 15.12: пломбы по счётчикам - в акте на каждый счётчик с пломбами своё предложение «Клемная крышка прибора учета <тип № номер>
+        // опломбирована пломбой <его пломбы>» (строки «Пломбы в акте»: «тип № номер: пломбы»). Одна строка без «тип № номер: » -
+        // как раньше: первый счётчик и строка целиком
+        aktSeals = SealLines(V("plomby"), v["ПУТИПНОМ1"]);
+        if (V("bez_pu") != "1" && aktSeals.Count > 0) {
+            v["ПУТИПНОМ1"] = aktSeals[0][0];
+            v["ПЛОМБЫ"] = AktSeals(aktSeals, AktHead, AktMid, "");
+        }
         for (int i = 0; i < moshn.Count; i++) {
             if (moshn.Empty(i) && i > 0) continue;
             Dictionary<string, string> r = new Dictionary<string, string>();
@@ -2530,6 +2645,91 @@ public class BsForm : Form {
         if (changed) Zip.Write(docx, entries);
     }
 
+    // 15.12: слова абзаца акта о пломбах вокруг полей: [до «ПУТИПНОМ1», между ним и «ПЛОМБЫ», после «ПЛОМБЫ»]; нет такого абзаца - null
+    static string[] AktWords(string tpl) {
+        const string Wn = "http://schemas.openxmlformats.org/wordprocessingml/2006/main", A = "«ПУТИПНОМ1»", B = "«ПЛОМБЫ»";
+        try {
+            foreach (ZipEntry e in Zip.Read(tpl)) {
+                if (e.Name != "word/document.xml") continue;
+                XmlDocument d = new XmlDocument();
+                d.PreserveWhitespace = true;
+                using (MemoryStream ms = new MemoryStream(e.GetData())) d.Load(ms);
+                XmlNamespaceManager ns = new XmlNamespaceManager(d.NameTable);
+                ns.AddNamespace("w", Wn);
+                foreach (XmlNode p in d.SelectNodes("//w:p", ns)) {
+                    StringBuilder sb = new StringBuilder();
+                    foreach (XmlNode x in p.SelectNodes(".//w:t", ns)) sb.Append(x.InnerText);
+                    string s = sb.ToString();
+                    int a = s.IndexOf(A), b = s.IndexOf(B);
+                    if (a < 0 || b < a + A.Length) continue;
+                    string[] r = { s.Substring(0, a), s.Substring(a + A.Length, b - a - A.Length), s.Substring(b + B.Length) };
+                    // в словах другое поле шаблона - так не повторить, слова по умолчанию
+                    if (Regex.IsMatch(r[0] + r[1] + r[2], "«[□¶]?[A-ZА-ЯЁ0-9_]+»")) return null;
+                    return r;
+                }
+            }
+        } catch { }
+        return null;
+    }
+
+    // 15.12: абзац акта с предложениями о пломбах (по счётчикам - через перенос строки) -> каждое предложение своим абзацем
+    // (тот же отступ первой строки и шрифт). Абзац - тот, в тексте которого есть start
+    static void BreaksToParagraphs(string docx, string start) {
+        const string Wn = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        List<ZipEntry> entries = Zip.Read(docx);
+        bool changed = false;
+        foreach (ZipEntry e in entries) {
+            if (e.Name != "word/document.xml") continue;
+            XmlDocument d = new XmlDocument();
+            d.PreserveWhitespace = true;
+            using (MemoryStream ms = new MemoryStream(e.GetData())) d.Load(ms);
+            XmlNamespaceManager ns = new XmlNamespaceManager(d.NameTable);
+            ns.AddNamespace("w", Wn);
+            List<XmlNode> paras = new List<XmlNode>();
+            foreach (XmlNode p in d.SelectNodes("//w:p[w:r/w:br]", ns)) paras.Add(p);
+            foreach (XmlNode p in paras) {
+                StringBuilder sb = new StringBuilder();
+                foreach (XmlNode x in p.SelectNodes("w:r/w:t", ns)) sb.Append(x.InnerText);
+                if (sb.ToString().IndexOf(start) < 0) continue;
+                XmlNode pPr = p.SelectSingleNode("w:pPr", ns), cur = p;
+                List<XmlNode> kids = new List<XmlNode>();
+                foreach (XmlNode k in p.ChildNodes) kids.Add(k);
+                foreach (XmlNode r in kids) {
+                    if (r == pPr) continue;
+                    if (cur != p) cur.AppendChild(r);
+                    if (r.LocalName != "r" || r.NamespaceURI != Wn) continue;
+                    XmlNode rPr = r.SelectSingleNode("w:rPr", ns), piece = r;
+                    List<XmlNode> parts = new List<XmlNode>();
+                    foreach (XmlNode k in r.ChildNodes) parts.Add(k);
+                    foreach (XmlNode k in parts) {
+                        if (k == rPr) continue;
+                        bool br = k.LocalName == "br" && k.NamespaceURI == Wn && ((XmlElement)k).GetAttribute("type", Wn).Length == 0;
+                        if (br) {
+                            r.RemoveChild(k);
+                            XmlElement np = d.CreateElement("w", "p", Wn);
+                            if (pPr != null) np.AppendChild(pPr.CloneNode(true));
+                            cur.ParentNode.InsertAfter(np, cur);
+                            XmlElement nr = d.CreateElement("w", "r", Wn);
+                            if (rPr != null) nr.AppendChild(rPr.CloneNode(true));
+                            np.AppendChild(nr);
+                            cur = np;
+                            piece = nr;
+                        } else if (piece != r) piece.AppendChild(k);
+                    }
+                }
+                changed = true;
+            }
+            if (!changed) continue;
+            using (MemoryStream ms = new MemoryStream()) {
+                XmlWriterSettings ws = new XmlWriterSettings();
+                ws.Encoding = new UTF8Encoding(false);
+                using (XmlWriter xw = XmlWriter.Create(ms, ws)) d.Save(xw);
+                e.SetData(ms.ToArray());
+            }
+        }
+        if (changed) Zip.Write(docx, entries);
+    }
+
     // заполнить один документ: строки таблиц (ПУ, мощность, линии) -> поля «ИМЯ_1», «ИМЯ_2»...; потери - со своей схемой
     public string Fill(string[] doc, string output) {
         string tpl = Path.Combine(here, doc[1]);
@@ -2560,6 +2760,13 @@ public class BsForm : Form {
             string up = output + ".god.tmp";
             if (NaryadGod(tpl, up)) { temps.Add(up); tpl = up; }
         }
+        // 15.12: пломбы нескольких счётчиков - предложение на каждый словами абзаца шаблона (свой шаблон - свои слова)
+        string[] aw = null;
+        if (doc[1] == "bs_akt.docx" && V("bez_pu") != "1" && aktSeals.Count > 1) {
+            aw = AktWords(tpl);
+            if (aw != null) v["ПЛОМБЫ"] = AktSeals(aktSeals, aw[0], aw[1], aw[2]);
+            else aw = new string[] { AktHead, AktMid, "" };
+        }
         List<string> fields = DocxTemplate.Fields(tpl);
         string cur = tpl;
         try {
@@ -2578,6 +2785,7 @@ public class BsForm : Form {
             DocxTemplate.Fill(cur, output, v);
             if (doc[1] == "bs_poteri.docx" && V("shema").Length > 0) PutShema(output, V("shema"));
             if (doc[1] == "bs_poteri.docx") Omml.Insert(output, "@@ПОТЕРИ@@", PoteriXml());
+            if (aw != null && aw[0].Trim().Length > 0) BreaksToParagraphs(output, aw[0] + aktSeals[0][0] + aw[1]);
             if (V("bez_pu") == "1") NoMeterText(output);
             if (doc[1] == "bs_dopsogl.docx" && (V("ds_lico").Length > 0 || V("ds_osnov").Length > 0)) DopsoglLico(output, V("ds_lico"), V("ds_osnov"));
         } finally {
