@@ -4,7 +4,7 @@
 SP=/tmp/claude-0/-home-user-Test/ecddb7b9-ba2d-55d0-b8b6-3d6ae08ebda9/scratchpad
 R=/usr/lib/dotnet/sdk/8.0.134/Roslyn/bincore/csc.dll
 V2=$SP/refasm/ra/v2.0; V45=/usr/lib/mono/4.5-api
-OUT=$SP/build; mkdir -p $OUT
+OUT=${BUILD:-$SP/build}; mkdir -p $OUT   # BUILD - своя папка сборки (параллельные проверки)
 rc=0
 for ps in "$@"; do
   n=$(basename "$ps" .ps1); cs=$OUT/$n.cs
