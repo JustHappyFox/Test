@@ -33264,8 +33264,11 @@ public class JurSpravkaForm : Form {
     readonly ToolTip tip = new ToolTip();
     RowList pu, att;
     public StartMenu Home;
-    string puDateWas = "";
-    Seals seals;                // 03.12: другие пломбы (место | номер) - в справку и в «Мои отчёты пломб»      // 03.12: дата данных ПУ до правки - дата подписей идёт за ней
+    string puDateWas = "";      // 03.12: дата данных ПУ до правки - дата подписей идёт за ней
+    // 15.12: «пломбы должны быть в разделе счётчика и привязаны к счётчику» - у строки ПУ после данных счётчика (столбцы 0-9) свои
+    // столбцы: карточка счётчика (пусто - карточка справки), пломбы КК, ВА и другие («ДСТП 123; ИК 456»). Только в конец: старые
+    // справки (10 столбцов) читаются как есть, № счётчика - всегда столбец 2. Общих полей пломб на справку больше нет
+    public const int ColCard = 10, ColKk = 11, ColVa = 12, ColOther = 13;
     public Form Back;
     bool loading, dirty;
     string savedName, autoAtt = "";
@@ -33348,7 +33351,6 @@ public class JurSpravkaForm : Form {
     public string V(string key) {
         if (key == "pu") return pu.Value;
         if (key == "att") return att.Value;
-        if (key == "plomba_drugoe") return seals.Value;
         Control c;
         if (!inp.TryGetValue(key, out c)) return "";
         if (c is DateBox) return ((DateBox)c).Text2;
@@ -33360,7 +33362,6 @@ public class JurSpravkaForm : Form {
         v = v ?? "";
         if (key == "pu") { pu.Value = v; return; }
         if (key == "att") { att.Value = v; return; }
-        if (key == "plomba_drugoe") { seals.Value = v; return; }
         Control c;
         if (!inp.TryGetValue(key, out c)) return;
         if (c is CheckBox) ((CheckBox)c).Checked = v == "1";
@@ -33403,12 +33404,16 @@ public class JurSpravkaForm : Form {
         att.Resized += delegate { LayoutCards(); };
         c.Grid.Row(F(null, att, 0));
 
-        c = new Card("Приборы учёта", "строка на счётчик, «+» - ещё; показания - нулями по разрядности или как есть", 4);
+        c = new Card("Приборы учёта", "строка на счётчик, «+» - ещё; пломбы - в строке своего счётчика (в справку и в отчёт пломб)", 4);
         cards.Add(c);
-        pu = new RowList(new string[] { "Точка учёта", "Тип счётчика", "№ счётчика", "U, В", "I, А", "Показания", "Пов. кв.", "Пов. год", "Т/Т", "К расч" },
-            new int[] { 10, 0, 11, 9, 7, 10, 5, 5, 8, 5 },
-            new bool[] { false, true, false, true, true, false, true, false, false, false },
-            new string[] { null, null, null, "3х230/400", "5(100)", "000000,00", null, null, "-", "1" });
+        // 15.12: в конце строки - карточка и пломбы этого счётчика (в справке таблица прежняя: карточка не печатается, пломбы - под таблицей)
+        pu = new RowList(new string[] { "Точка учёта", "Тип счётчика", "№ счётчика", "U, В", "I, А", "Показания", "Пов. кв.", "Пов. год", "Т/Т", "К расч",
+                "Карт.", "КК (пломба)", "ВА (пломба)", "Другие пломбы (ДСТП 123; ИК 456)" },
+            // строка - в две линии (точка ... показания | поверка ... пломбы); точка учёта и тип делят свободное место поровну:
+            // в точке учёта бывает адрес («электрозаправка д.Тестовка,ул.Новая,5») - он идёт в отчёт пломб
+            new int[] { 0, 0, 11, 10, 7, 10, 5, 5, 7, 5, 4, 9, 9, 0 },
+            new bool[] { false, true, false, true, true, false, true, false, false, false, false, false, false, false },
+            new string[] { null, null, null, "3х230/400", "5(100)", "000000,00", null, null, "-", "1", null, null, null, null });
         pu.Name = "pu";
         pu.SetPicker(1, delegate(string cur) { return MeterPickDialog.Ask(this, lists, cur); });
         pu.Changed += delegate { if (loading) return; dirty = true; RefreshState(); };
@@ -33418,15 +33423,9 @@ public class JurSpravkaForm : Form {
         Reg("data_pu", dpu);
         c.Grid.Row(F("Данные приборов учёта на", dpu, 14));
 
-        // 03.12: пломбы (в справку строкой «Пломбы: ...» и в «Мои отчёты пломб») и свой текст под таблицей
-        c = new Card("Пломбы и свой текст", "пломбы - в справку и в «Мои отчёты пломб»; свой текст - под таблицей; пусто - строк нет", 4);
+        // 03.12: свой текст под таблицей (15.12: пломбы отсюда ушли в строки счётчиков - раздел «Приборы учёта»)
+        c = new Card("Дополнительно", "свой текст под таблицей справки; пусто - строки нет", 4);
         cards.Add(c);
-        seals = new Seals();
-        seals.Name = "plomba_drugoe";
-        seals.Changed += delegate { if (loading) return; dirty = true; RefreshState(); };
-        seals.Resized += delegate { LayoutCards(); };
-        c.Grid.Row(F("на вводном аппарате (ВА)", T("plomba_vvod", "номер"), 16), F("на клеммной крышке (КК)", T("plomba_klemm", "номер"), 16),
-            F("другие: место (ДСТП, ИК, ТТ, ФП) и номер, «+» - ещё", seals, 0));
         TextBox own = T("svoy", null);
         own.Multiline = true;
         own.AcceptsReturn = true;
@@ -33463,7 +33462,6 @@ public class JurSpravkaForm : Form {
             Items("nach", n);
             Items("nach_dolzh", lists.Get("Должность начальника"));
             att.SetItems(0, lists.Get("Юр справка: приложение"));
-            seals.SetPlaces(lists.Get("Места пломб"));
             pu.SetItems(1, Types());
             pu.SetItems(3, lists.Get("БС: напряжение"));
             pu.SetItems(4, lists.Get("БС: ток счётчика"));
@@ -33549,8 +33547,20 @@ public class JurSpravkaForm : Form {
     }
 
     // строки юр базы -> поля справки (договор, карточка, абонент, объект, адрес, счётчики)
+    // 15.12: у строки счётчика - его карточка (NAB); пломбы, уже вписанные у счётчиков, при повторном поиске остаются у тех же
+    // счётчиков (по № счётчика); у счётчиков не из новой выборки - снимаются (сказано в строке под поиском)
     public void FromRows(List<JurRow> r, string what) {
         JurRow a = r[0];
+        Dictionary<string, string[]> kept = new Dictionary<string, string[]>();
+        List<string> keptOrder = new List<string>();
+        for (int i = 0; i < pu.Count; i++) {
+            string[] s = new string[] { pu.Cell(i, ColKk), pu.Cell(i, ColVa), pu.Cell(i, ColOther) };
+            string no = pu.Cell(i, 2);
+            if ((s[0] + s[1] + s[2]).Length == 0 || kept.ContainsKey(no)) continue;
+            kept[no] = s;
+            keptOrder.Add(no);
+        }
+        List<string> lost = new List<string>(keptOrder);
         loading = true;
         try {
             SetV("kp", a.Kp);
@@ -33561,11 +33571,24 @@ public class JurSpravkaForm : Form {
             SetV("obekt", ob.Length > 0 ? "«" + ob.Trim('«', '»') + "»" : "");
             SetV("adres", JurIndex.AddressOf(a));
             List<string> lines = new List<string>();
-            foreach (JurRow x in r) lines.Add(JurIndex.PuLine(x, ZerosFor(x.Type)));
+            foreach (JurRow x in r) {
+                string[] s;
+                string no = (x.Meter ?? "").Trim();
+                // номер пломбы один на счётчик: второй строке с тем же № счётчика пломбы не копируются
+                if (no.Length > 0 && kept.TryGetValue(no, out s)) { kept.Remove(no); lost.Remove(no); }
+                else s = new string[] { "", "", "" };
+                lines.Add(JurIndex.PuLine(x, ZerosFor(x.Type)) + "|" + Flat(x.Nab) + "|" + Flat(s[0]) + "|" + Flat(s[1]) + "|" + Flat(s[2]));
+            }
             SetV("pu", string.Join("\n", lines.ToArray()));
         } finally { loading = false; }
         dirty = true;
-        Found("Из юр базы (" + what + "): " + a.Contract + "; счётчиков: " + r.Count + ". Проверьте объект, адрес и показания.", true);
+        string gone = "";
+        if (lost.Count > 0) {
+            List<string> nn = new List<string>();
+            foreach (string no in lost) nn.Add(no.Length > 0 ? "№ " + no : "без номера");
+            gone = " Пломбы счётчиков не из этой выборки сняты (" + string.Join(", ", nn.ToArray()) + ").";
+        }
+        Found("Из юр базы (" + what + "): " + a.Contract + "; счётчиков: " + r.Count + ". Проверьте объект, адрес и показания." + gone, true);
         head.Text = "Справка юр " + V("kp") + (V("nab").Length > 0 ? "/" + V("nab") : "");
         LayoutCards();
         RefreshState();
@@ -33754,7 +33777,6 @@ public class JurSpravkaForm : Form {
             foreach (KeyValuePair<string, Control> kv in inp) if (!(kv.Value is DateBox)) SetV(kv.Key, "");
             pu.Value = "";
             att.Value = "";
-            seals.Value = "";
             SetV("dve", memory.Get("ЮрСправкаДвеКопии", "1"));
             ((DateBox)inp["data_pu"]).Value = DateTime.Today;
             ((DateBox)inp["data_podp"]).Value = DateTime.Today;
@@ -33802,7 +33824,16 @@ public class JurSpravkaForm : Form {
             string pv;
             if (d.TryGetValue("pu", out pv)) SetV("pu", pv);
             if (d.TryGetValue("att", out pv)) { SetV("att", pv); autoAtt = ""; }
-            if (d.TryGetValue("plomba_drugoe", out pv)) SetV("plomba_drugoe", pv);
+            // 15.12: справка прежней версии - пломбы общими полями (ВА, КК, другие): к первому счётчику. Сохраняется потом
+            // только по счётчикам (общих полей в файле больше нет - в отчёте пломб не будет двух записей)
+            string ova = Get(d, "plomba_vvod"), okk = Get(d, "plomba_klemm"), odr = Get(d, "plomba_drugoe");
+            if ((ova + okk + odr).Length > 0 && !HasMeterSeals(pu.Value)) {
+                List<string> other = new List<string>();
+                foreach (string[] sl in Seals.Parse(odr)) other.Add((sl[0] + " " + sl[1].Replace("|", " ").Trim()).Trim());
+                pu.SetCell(0, ColVa, Flat(ova));
+                pu.SetCell(0, ColKk, Flat(okk));
+                pu.SetCell(0, ColOther, Flat(string.Join("; ", other.ToArray())));
+            }
             savedName = name;
         } finally { loading = false; }
         dirty = false;
@@ -33834,8 +33865,7 @@ public class JurSpravkaForm : Form {
         v["ИНЖЕНЕР"] = V("inzh");
         v["НАЧДОЛЖН"] = V("nach_dolzh").Length > 0 ? V("nach_dolzh") : "Начальник ГРП";
         v["НАЧАЛЬНИК"] = V("nach");
-        for (int i = 0; i < pu.Count; i++) {
-            if (pu.Empty(i) && i > 0) continue;
+        foreach (int i in DocRows()) {
             Dictionary<string, string> r = new Dictionary<string, string>();
             string kv = pu.Cell(i, 6);
             r["ПУН"] = (rows.Count + 1).ToString();
@@ -33852,6 +33882,13 @@ public class JurSpravkaForm : Form {
             rows.Add(r);
         }
         return v;
+    }
+
+    // строки ПУ, которые идут в справку: пустые (кроме первой) - нет
+    List<int> DocRows() {
+        List<int> r = new List<int>();
+        for (int i = 0; i < pu.Count; i++) if (!pu.Empty(i) || i == 0) r.Add(i);
+        return r;
     }
 
     List<string> Missing() {
@@ -33911,20 +33948,66 @@ public class JurSpravkaForm : Form {
         if (V("dve") == "1") DocxTemplate.TwoCopies(output);
     }
 
-    // пломбы строкой: «ВА № 45678801; КК № 45678802; ДСТП № 45678803»
+    // пломбы строкой: один счётчик в справке - как раньше: «ВА № 45678801; КК № 45678802; ДСТП № 45678803»;
+    // 15.12: счётчиков несколько - по счётчикам, каждый с новой строки: «ПУ № 01234567: ВА № ...; КК № ...» (без номера - «ПУ 2: »);
+    // счётчики без пломб пропускаются
     public string SealsText() {
-        List<string> parts = new List<string>();
-        foreach (string[] pk in new string[][] { new string[] { "ВА", "plomba_vvod" }, new string[] { "КК", "plomba_klemm" } }) {
-            List<string> n = SealRegistry.Numbers(V(pk[1]));
-            if (n.Count > 0) parts.Add(pk[0] + " № " + string.Join(", ", n.ToArray()));
-            else if (V(pk[1]).Length > 0) parts.Add(pk[0] + " " + V(pk[1]));
+        List<int> rows = DocRows();
+        List<string> groups = new List<string>();
+        for (int k = 0; k < rows.Count; k++) {
+            int i = rows[k];
+            string g = SealGroup(pu.Cell(i, ColVa), pu.Cell(i, ColKk), pu.Cell(i, ColOther));
+            if (g.Length == 0) continue;
+            if (rows.Count == 1) return g;
+            string no = pu.Cell(i, 2);
+            groups.Add((no.Length > 0 ? "ПУ № " + no : "ПУ " + (k + 1)) + ": " + g);
         }
-        foreach (string[] sl in Seals.Parse(seals.Value)) {
+        return string.Join("\n", groups.ToArray());
+    }
+
+    // пломбы одного счётчика: «ВА № ...; КК № ...; ДСТП № ...» (номера - числа от 5 цифр; без номера - как вписано)
+    public static string SealGroup(string va, string kk, string other) {
+        List<string> parts = new List<string>();
+        foreach (string[] pk in new string[][] { new string[] { "ВА", (va ?? "").Trim() }, new string[] { "КК", (kk ?? "").Trim() } }) {
+            List<string> n = SealRegistry.Numbers(pk[1]);
+            if (n.Count > 0) parts.Add(pk[0] + " № " + string.Join(", ", n.ToArray()));
+            else if (pk[1].Length > 0) parts.Add(pk[0] + " " + pk[1]);
+        }
+        foreach (string[] sl in Seals.Parse(other)) {
             string place = sl[0].Length > 0 ? sl[0] + " " : "";
             List<string> n = SealRegistry.Numbers(sl[1]);
             parts.Add((place + (n.Count > 0 ? "№ " + string.Join(", ", n.ToArray()) : sl[1])).Trim());
         }
         return string.Join("; ", parts.ToArray());
+    }
+
+    // пломбы одного счётчика -> [номер, место] для «Мои отчёты пломб» (SealRegistry.FromJurSpravki): ВА, КК, другие
+    public static List<string[]> SealNumbers(string va, string kk, string other) {
+        List<string[]> r = new List<string[]>();
+        foreach (string n in SealRegistry.Numbers(va)) r.Add(new string[] { n, "ВА" });
+        foreach (string n in SealRegistry.Numbers(kk)) r.Add(new string[] { n, "КК" });
+        foreach (string[] s in Seals.Parse(other))
+            foreach (string n in SealRegistry.Numbers(s[1])) r.Add(new string[] { n, s[0] });
+        return r;
+    }
+
+    // ячейка строки ПУ из сохранённых данных («a|b|c»): нет такой (справка прежней версии) - пусто
+    public static string PuCell(string[] cells, int col) { return col < cells.Length ? cells[col].Trim() : ""; }
+
+    // в данных ПУ (строки через \n, ячейки через |) есть пломбы по счётчикам (15.12); нет - справка прежней версии или без пломб
+    public static bool HasMeterSeals(string puValue) {
+        foreach (string line in (puValue ?? "").Split('\n')) {
+            string[] c = line.Split('|');
+            if ((PuCell(c, ColKk) + PuCell(c, ColVa) + PuCell(c, ColOther)).Length > 0) return true;
+        }
+        return false;
+    }
+
+    static string Flat(string s) { return (s ?? "").Replace("|", "/").Replace("\r", " ").Replace("\n", " ").Trim(); }
+
+    static string Get(Dictionary<string, string> d, string k) {
+        string v;
+        return d.TryGetValue(k, out v) && v != null ? v.Trim() : "";
     }
 
     // 03.12: данные справки для юр наряда: абонент, адрес, объект, включение/отключение - по причине, подписи
@@ -34018,7 +34101,7 @@ public class JurSpravkaForm : Form {
             foreach (string k in inp.Keys) sb.Append(k).Append('=').Append(Memory.Escape(V(k))).Append("\r\n");
             sb.Append("pu=").Append(Memory.Escape(pu.Value)).Append("\r\n");
             sb.Append("att=").Append(Memory.Escape(att.Value)).Append("\r\n");
-            sb.Append("plomba_drugoe=").Append(Memory.Escape(seals.Value)).Append("\r\n");
+            // 15.12: пломбы - в pu (столбцы счётчика); общих plomba_vvod / plomba_klemm / plomba_drugoe больше не пишем
             File.WriteAllText(Path.Combine(DataFolder(here), name + ".txt"), sb.ToString(), new UTF8Encoding(true));
         } catch (IOException ex) {
             MessageBox.Show(this, "Справка не сохранена (открыта в Word?):\n" + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -34233,32 +34316,44 @@ public static class SealRegistry {
         return r;
     }
 
-    // 03.12: справки юр - пломбы (ВА, КК, другие); вместо лицевого - договор/карточка, счётчик - первый в справке
+    // 03.12: справки юр - пломбы (ВА, КК, другие); вместо лицевого - договор/карточка
+    // 15.12: пломбы - у каждого счётчика (строка ПУ, столбцы JurSpravkaForm.ColCard...ColOther): № учёта - этого счётчика,
+    // «дог. договор/карточка счётчика» (пусто - карточка справки), адрес - точка учёта счётчика, если в ней есть цифры (там адрес,
+    // «электрозаправка д.Тестовка,ул.Новая,5»), иначе адрес справки. Справки прежней версии (общие поля пломб) - как раньше:
+    // счётчик первой строки, карточка и адрес справки
     public static List<Use> FromJurSpravki(string dataDir) {
         List<Use> r = new List<Use>();
         if (!Directory.Exists(dataDir)) return r;
         foreach (string f in Directory.GetFiles(dataDir, "*.txt")) {
             Dictionary<string, string> d;
             try { d = DogovorForm.ReadData(f); } catch { continue; }
-            List<string[]> seals = new List<string[]>();
-            foreach (string n in Numbers(Get(d, "plomba_vvod"))) seals.Add(new string[] { n, "ВА" });
-            foreach (string n in Numbers(Get(d, "plomba_klemm"))) seals.Add(new string[] { n, "КК" });
-            foreach (string[] s in Seals.Parse(Get(d, "plomba_drugoe")))
-                foreach (string n in Numbers(s[1])) seals.Add(new string[] { n, s[0] });
-            string kp = Get(d, "kp"), nab = Get(d, "nab"), meter = "";
-            string[] pu = Get(d, "pu").Split('\n');
-            if (pu.Length > 0) { string[] c = pu[0].Split('|'); if (c.Length > 2) meter = c[2].Trim(); }
-            foreach (string[] s in seals) {
-                Use u = new Use();
-                u.Number = s[0];
-                u.Note = Note(s[1]);
-                u.Date = Get(d, "data_podp");
-                u.Ls = kp.Length > 0 ? "дог. " + kp + (nab.Length > 0 ? "/" + nab : "") : "";
-                u.Meter = meter;
-                u.Address = Get(d, "adres");
-                u.Source = "справка юр " + Path.GetFileNameWithoutExtension(f);
-                u.Spravka = true;
-                r.Add(u);
+            string kp = Get(d, "kp"), nab = Get(d, "nab"), adres = Get(d, "adres"), puv = Get(d, "pu");
+            bool perMeter = JurSpravkaForm.HasMeterSeals(puv);
+            string[] pu = puv.Split('\n');
+            for (int i = 0; i < pu.Length; i++) {
+                if (!perMeter && i > 0) break;
+                string[] c = pu[i].Split('|');
+                string meter = JurSpravkaForm.PuCell(c, 2), card = nab, addr = adres;
+                List<string[]> seals;
+                if (perMeter) {
+                    seals = JurSpravkaForm.SealNumbers(JurSpravkaForm.PuCell(c, JurSpravkaForm.ColVa), JurSpravkaForm.PuCell(c, JurSpravkaForm.ColKk),
+                        JurSpravkaForm.PuCell(c, JurSpravkaForm.ColOther));
+                    if (JurSpravkaForm.PuCell(c, JurSpravkaForm.ColCard).Length > 0) card = JurSpravkaForm.PuCell(c, JurSpravkaForm.ColCard);
+                    string point = JurSpravkaForm.PuCell(c, 0);
+                    foreach (char ch in point) if (char.IsDigit(ch)) { addr = point; break; }
+                } else seals = JurSpravkaForm.SealNumbers(Get(d, "plomba_vvod"), Get(d, "plomba_klemm"), Get(d, "plomba_drugoe"));
+                foreach (string[] s in seals) {
+                    Use u = new Use();
+                    u.Number = s[0];
+                    u.Note = Note(s[1]);
+                    u.Date = Get(d, "data_podp");
+                    u.Ls = kp.Length > 0 ? "дог. " + kp + (card.Length > 0 ? "/" + card : "") : "";
+                    u.Meter = meter;
+                    u.Address = addr;
+                    u.Source = "справка юр " + Path.GetFileNameWithoutExtension(f);
+                    u.Spravka = true;
+                    r.Add(u);
+                }
             }
         }
         return r;
