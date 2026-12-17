@@ -1515,7 +1515,7 @@ public class BsForm : Form {
             double v;
             if (Num(linii.Cell(i, 2), out v)) l.L = v;
             if (Num(linii.Cell(i, 3), out v)) l.R0 = v;
-            l.R = Num(linii.Cell(i, 4), out v) ? v : l.R0 * l.L;
+            l.R = Num(linii.Cell(i, 4), out v) ? v : l.R0 * l.L * (l.OnePhase ? 2 : 1);   // 17.12: пустая ячейка - однофазной тоже фаза + ноль
             if (Num(linii.Cell(i, 5), out v)) { l.X0 = v; l.X = v * l.L; }
             if (Num(linii.Cell(i, 6), out v)) l.Q30 = v;
             l.TgD = k != null && k.Section > 95 ? 0.025 : 0.03;
@@ -1558,19 +1558,20 @@ public class BsForm : Form {
             bool hv = false;
             int one = 0;
             foreach (PotLine l in s.Lines) { if (!l.Low) hv = true; if (l.OnePhase) one++; }
-            // 10.12: однофазная линия 0,22 кВ - Rл = Rф + Rн (фазный и нулевой провода, ТКП формула (13)) = 2·r0·L; заголовок «r0·L» путал
-            string rh = one == 0 ? "Rл = r0·L, Ом" : one == s.Lines.Count ? "Rл = 2·r0·L, Ом" : "Rл, Ом";
+            // 17.12 (образец Приложения 8): однофазные линии 0,22 кВ - в таблице сопротивление одного провода «Rф = R0 = r0·L»,
+            // в порядке расчёта «Rл = Rф + R0 = ... + ... = ... Ом» (ТКП формула (13)); вперемешку с трёхфазными - «Rл, Ом»
+            bool all1 = one == s.Lines.Count;
+            string rh = one == 0 ? "Rл = r0·L, Ом" : all1 ? "Rф = R0 = r0·L, Ом" : "Rл, Ом";
             List<string[]> rows = new List<string[]>();
             foreach (PotLine l in s.Lines) {
                 if (hv) rows.Add(new string[] { l.Name, PotScheme.N(l.U), l.Kind, l.Mark, PotScheme.N(l.L), PotScheme.N(l.R0), PotScheme.N(l.R), l.X0 >= 0 ? PotScheme.N(l.X0) : "-", l.X >= 0 ? PotScheme.N(l.X) : "-", l.Q30 >= 0 ? PotScheme.N(l.Q30) : "-" });
-                else rows.Add(new string[] { l.Name, PotScheme.N(l.U), l.Kind, l.Mark, PotScheme.N(l.L), PotScheme.N(l.R0), PotScheme.N(l.R) });
+                else rows.Add(new string[] { l.Name, PotScheme.N(l.U), l.Kind, l.Mark, PotScheme.N(l.L), PotScheme.N(l.R0), PotScheme.N(all1 ? l.R / 2 : l.R) });
             }
             if (hv) x.Append(Omml.Table(new string[] { "№", "Uн, кВ", "Вид", "Марка, сечение", "L, км", "r0, Ом/км", "Rл, Ом", "x0, Ом/км", "Xл, Ом", "q30, квар/км" }, rows,
                 new int[] { 500, 700, 600, 2300, 750, 900, 950, 850, 850, 900 }));
             else x.Append(Omml.Table(new string[] { "№", "Uн, кВ", "Вид", "Марка, сечение", "L, км", "r0, Ом/км", rh }, rows,
                 new int[] { 600, 900, 800, 3100, 1100, 1300, 1500 }));
             x.Append(Omml.P("Удельные сопротивления - ТКП 460-2017 (33240), приложение Б, или паспортные данные.", false, true));
-            if (one > 0) x.Append(Omml.P("Однофазная линия 0,22 кВ: ток идет по фазному и нулевому проводам, Rл = Rф + Rн = 2·r0·L (провода одного сечения).", false, true));
         }
         if (s.Tr != null) {
             x.Append(Omml.P("Силовой трансформатор:", false, true));
@@ -1601,22 +1602,23 @@ public class BsForm : Form {
             x.Append(Omml.Table(new string[] { "№", "Тип", "Uнт, кВ", "Rт, Ом", "Xт, Ом", "ΔPхх, кВт", "ΔQхх, квар", "Энергия (от чего)" }, tr,
                 new int[] { 600, 1700, 800, 900, 900, 1000, 1000, 2300 }));
         }
+        // 17.12: низковольтные - все однофазные: сопротивление одного провода «Rф = R0 = r0·L» (как в образце), иначе Rл
+        bool ph1 = false, all1 = true;
+        foreach (PotScheme.Node n in nodes) if (n.Line != null && n.Line.Low) { if (n.Line.OnePhase) ph1 = true; else all1 = false; }
         foreach (bool high in new bool[] { true, false }) {
             List<string[]> rows = new List<string[]>();
             foreach (PotScheme.Node n in nodes) {
                 if (n.Line == null || n.Line.Low == high) continue;
                 PotLine l = n.Line;
                 if (high) rows.Add(new string[] { l.Name, PotScheme.N(l.U), l.Mark, PotScheme.N(l.L), PotScheme.N(l.R0), PotScheme.N(l.R), l.Q30 >= 0 ? PotScheme.N(l.Q30) : "-", PotScheme.OtText(n) });
-                else rows.Add(new string[] { l.Name, PotScheme.Uv(l.U), l.Mark, PotScheme.N(l.L), PotScheme.N(l.R0), PotScheme.N(l.R), PotScheme.OtText(n) });
+                else rows.Add(new string[] { l.Name, PotScheme.Uv(l.U), l.Mark, PotScheme.N(l.L), PotScheme.N(l.R0), PotScheme.N(ph1 && all1 ? l.R / 2 : l.R), PotScheme.OtText(n) });
             }
             if (rows.Count == 0) continue;
             x.Append(Omml.P(high ? "Высоковольтные линии электропередачи:" : "Низковольтные линии электропередачи:", false, true));
             if (high) x.Append(Omml.Table(new string[] { "№", "Uн, кВ", "Марка, сечение", "L, км", "r0, Ом/км", "Rл = r0·L, Ом", "q30, квар/км", "Энергия (от чего)" }, rows,
                 new int[] { 500, 700, 2100, 800, 900, 1100, 900, 2200 }));
-            bool ph1 = false;
-            foreach (PotScheme.Node n in nodes) if (n.Line != null && n.Line.OnePhase) ph1 = true;
-            if (!high && ph1) x.Append(Omml.P("Однофазные линии 0,22 кВ: Rл = Rф + Rн = 2·r0·L (фазный и нулевой провода одного сечения).", false, true));
-            else x.Append(Omml.Table(new string[] { "№", "Uн, кВ", "Марка, сечение", "L, км", "r0, Ом/км", ph1 ? "Rл, Ом" : "Rл = r0·L, Ом", "Энергия (от чего)" }, rows,
+            // 17.12: раньше при однофазных линиях вместо таблицы низковольтных линий шла одна строка-пояснение (таблица терялась)
+            else x.Append(Omml.Table(new string[] { "№", "Uн, кВ", "Марка, сечение", "L, км", "r0, Ом/км", !ph1 ? "Rл = r0·L, Ом" : all1 ? "Rф = R0 = r0·L, Ом" : "Rл, Ом", "Энергия (от чего)" }, rows,
                 new int[] { 500, 800, 2600, 900, 1000, 1200, 2200 }));
         }
         x.Append(Omml.P("Удельные сопротивления - ТКП 460-2017 (33240), приложение Б, или паспортные данные.", false, true));
@@ -1637,7 +1639,8 @@ public class BsForm : Form {
         Calc(out npw, out nkwh);
         // 10.12: без ПУ строку «Wа = ... кВт·ч (установленная мощность ...)» пользователь вычеркнул - её нет
         if (V("bez_pu") != "1") x.Append(Omml.P("Потребление активной энергии за расчетный месяц определяется по показаниям расчетных приборов учета электрической энергии: " + (s.Tree ? "Wа ПУi" : "Wа") + ", кВт·ч.", false, true));
-        x.Append(Omml.P(s.WpMeter ? "Потребление реактивной энергии за расчетный месяц - по показаниям расчетных приборов учета: Wр, квар·ч."
+        // 17.12: одни однофазные линии - реактивная энергия в расчёте не участвует, строки нет (как в образце)
+        if (s.NeedWp) x.Append(Omml.P(s.WpMeter ? "Потребление реактивной энергии за расчетный месяц - по показаниям расчетных приборов учета: Wр, квар·ч."
             : "Потребление реактивной энергии за расчетный месяц при отсутствии показаний: Wр = Wа·tgφ, где tgφ = " + PotScheme.N(s.Tg) + ".", false, true));
         x.Append(Omml.P("4. Порядок расчета:", true, false));
         int n = 0;

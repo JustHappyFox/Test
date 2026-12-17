@@ -154,6 +154,16 @@ public class PotScheme {
     public List<PotMeter> Meters = new List<PotMeter>();    // 30.11: приборы учёта (номер, свои ТТ/ТН) - для схемы с «Энергия от»
     public List<TrafoInfo> Trs = new List<TrafoInfo>();     // 30.11: все трансформаторы (Т-1, Т-2 ...)
 
+    // 17.12: реактивная энергия нужна только трансформаторам и трёхфазным линиям (формулы (8)-(11)); однофазной линии 0,22 кВ
+    // реактивные потери равны нулю (п. 6.2.1.5) - строки «Wр = Wа·tgφ» нет (как в образце Приложения 8 по однофазной линии)
+    public bool NeedWp {
+        get {
+            if (Tr != null || Trs.Count > 0) return true;
+            foreach (PotLine l in Lines) if (!l.OnePhase) return true;
+            return false;
+        }
+    }
+
     // 30.11: схема «деревом» - у элементов указано, откуда энергия (или трансформаторов больше одного); иначе - одна цепочка как раньше
     public bool Tree {
         get {
@@ -196,7 +206,7 @@ public class PotScheme {
         if (Tree) return TreeSteps();
         List<PotStep> s = new List<PotStep>();
         PotStep p;
-        if (!WpMeter) {
+        if (!WpMeter && NeedWp) {
             p = new PotStep("Потребление реактивной энергии за расчетный месяц при отсутствии показаний расчетных приборов учета (tgφ = " + N(Tg) + ", " + TgWhat + "), квар·ч:");
             p.Math.Add("W_{р}=W_{а}·tgφ=W_{а}·" + N(Tg));
             s.Add(p);
@@ -246,6 +256,9 @@ public class PotScheme {
         return s;
     }
 
+    // 17.12 (образец Приложения 8): «Rл = Rф + R0 = 0,497 + 0,497 = 0,994 Ом» - провода одного сечения, Rф = R0 = r0·L
+    public static string RfR0(PotLine l) { return "R_{" + l.Name + "}=R_{ф}+R_{0}=" + N(l.R / 2) + "+" + N(l.R / 2) + "=" + N(l.R) + " \\text{Ом}"; }
+
     static string Wsum(string c, string prev) { return prev.Length == 0 ? "W_{" + c + "}" : "W_{" + c + " вх}"; }
 
     // энергия на входе элемента с учётом потерь предыдущих (п. 4.12) - отдельной строкой перед формулой элемента
@@ -270,7 +283,8 @@ public class PotScheme {
             if (Reactive) sumP.Add("Δ\\bar{W}_{р " + n + "}");
         }
         if (l.OnePhase) {
-            p = new PotStep("Величина технологического расхода электрической энергии в однофазной линии " + n + " 0,22 кВ (формулы (12), (13): Rл = Rф + Rн, cosφ = 0,995; реактивные потери равны нулю), кВт·ч:");
+            p = new PotStep("Величина технологического расхода электрической энергии в однофазной линии " + n + " " + N(l.U) + " кВ (формулы (12), (13): потери реактивной энергии равны нулю, cosφ = 0,995; Rл = Rф + R0 - сумма сопротивлений фазного и нулевого проводов), кВт·ч:");
+            p.Math.Add(RfR0(l));
             Through(p, prevA, "");
             Two(p, "ΔW_{а " + n + "}", "\\frac{" + Wsum("а", prevA) + "^{2}}{cos^{2}φ·U_{н}^{2}·T}·R_{" + n + "}·d·10^{-3}", "\\frac{" + Wsum("а", prevA) + "^{2}}{0,995^{2}·" + N(l.U) + "^{2}·T}·" + N(l.R) + "·" + N(D) + "·10^{-3}");
         } else {
@@ -513,7 +527,7 @@ public class PotScheme {
         Dictionary<string, Node> by = new Dictionary<string, Node>();
         foreach (Node n in nodes) by[n.Name] = n;
         PotStep p;
-        if (!WpMeter) {
+        if (!WpMeter && NeedWp) {
             p = new PotStep("Потребление реактивной энергии за расчетный месяц при отсутствии показаний расчетных приборов учета (tgφ = " + N(Tg) + ", " + TgWhat + "), квар·ч:");
             p.Math.Add("W_{р ПУi}=W_{а ПУi}·tgφ=W_{а ПУi}·" + N(Tg));
             s.Add(p);
@@ -559,7 +573,8 @@ public class PotScheme {
                     if (Reactive) sumP.Add("Δ\\bar{W}_{р " + n.Name + "}");
                 }
                 if (l.OnePhase) {
-                    p = new PotStep("Величина технологического расхода электрической энергии в однофазной линии " + n.Name + " 0,22 кВ (формулы (12), (13): Rл = Rф + Rн, cosφ = 0,995; реактивные потери равны нулю; энергия - " + OtText(n) + "), кВт·ч:");
+                    p = new PotStep("Величина технологического расхода электрической энергии в однофазной линии " + n.Name + " " + N(l.U) + " кВ (формулы (12), (13): потери реактивной энергии равны нулю, cosφ = 0,995; Rл = Rф + R0 - сумма сопротивлений фазного и нулевого проводов; энергия - " + OtText(n) + "), кВт·ч:");
+                    p.Math.Add(RfR0(l));
                     p.Math.Add(wa + "=" + EnergyOf(n, by, "а"));
                     Two(p, "ΔW_{а " + n.Name + "}", "\\frac{" + wa + "^{2}}{cos^{2}φ·U_{н}^{2}·T}·R_{" + n.Name + "}·d·10^{-3}", "\\frac{" + wa + "^{2}}{0,995^{2}·" + N(l.U) + "^{2}·T}·" + N(l.R) + "·" + N(D) + "·10^{-3}");
                 } else {

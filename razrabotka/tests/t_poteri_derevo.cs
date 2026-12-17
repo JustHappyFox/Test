@@ -79,6 +79,13 @@ public static class T {
                 b.SetV("tr_ot", "L3, L4, L6");
                 string dir = b.Save(false, false);
                 Console.WriteLine("   пакет: " + dir);
+                // 17.12: таблица высоковольтных линий печаталась дважды (вторая - под шапкой низковольтных)
+                string pot = "";
+                foreach (ZipEntry e in Zip.Read(Path.Combine(dir, "Потери (Приложение 8).docx")))
+                    if (e.Name == "word/document.xml") pot = System.Text.RegularExpressions.Regex.Replace(System.Text.Encoding.UTF8.GetString(e.GetData()), "<[^>]+>", "");
+                Eq("17.12: потери: строк КЛ 10 кВ (L1, L2) в таблицах", System.Text.RegularExpressions.Regex.Matches(pot, "АПвПу2г 3х240").Count.ToString(), "2");
+                Eq("17.12: потери: таблица низковольтных линий", pot.Contains("Низковольтные линии электропередачи:№") && pot.Contains("АВБбШв 4х16") ? "есть" : "нет", "есть");
+                Eq("17.12: потери: реактивная есть (трансформаторы)", pot.Contains("Wр = Wа·tgφ") ? "есть" : "нет", "есть");
                 Panel content = (Panel)F(b, "content");
                 Control pc = (Control)F(((System.Collections.IList)F(b, "cards"))[3], "Panel");
                 content.AutoScrollPosition = new System.Drawing.Point(0, pc.Top - content.AutoScrollPosition.Y + 150);

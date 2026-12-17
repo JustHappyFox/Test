@@ -17,6 +17,12 @@ public static class T {
         PotLine l = new PotLine(); l.Name = "Lэ"; l.U = 0.4; l.L = 1; l.R0 = 0.017; l.R = 0.017; l.Kind = "ВЛ";
         a3.Lines.Add(l);
         Check("А.3 активная составляющая ТРЭТ", a3.Calc(35000, 0, 744, null), 532);
+        // А.6 (с. 86-89): однофазная ВЛ 0,22 кВ, формула (12) с cosφ = 0,995 и U = 0,23 (как в примере), Rл = Rф + R0 = 0,18 + 0,18, d = 2,7, Wa = 2000
+        PotScheme a6 = new PotScheme();
+        a6.Uuch = 0.22; a6.D = 2.7; a6.Chain = false;
+        PotLine o = new PotLine(); o.Name = "L1"; o.U = 0.23; o.L = 0.15; o.R0 = 1.2; o.R = 0.36; o.Kind = "ВЛ";
+        a6.Lines.Add(o);
+        Check("А.6 однофазная линия, формула (12)", a6.Calc(2000, 0, 744, null), 100);
         // образец пользователя (0,4 кВ, ТТ, АВБбШв 4х120 0,180 км, d = 1,70, tgφ = 0,33, ТТ к энергии кабеля) - для Wa = 35 000
         PotScheme u = new PotScheme();
         u.Uuch = 0.38; u.Uchet = 1; u.D = 1.7; u.Tg = 0.33; u.Chain = true;
