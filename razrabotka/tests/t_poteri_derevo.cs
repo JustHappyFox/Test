@@ -71,6 +71,18 @@ public static class T {
                 Console.WriteLine("   " + string.Join(", ", log.ToArray()));
                 int k = 0;
                 foreach (PotStep st in s.Steps()) { k++; Console.WriteLine("   4." + k + " " + st.Text); foreach (string mm in st.Math) Console.WriteLine("        " + mm); }
+                // 17.12: в порядке расчёта только формулы - чисел нет (кроме значений потерь ТТ/ТН из таблиц), q30/tgδ - в таблице линий
+                string nums = "";
+                foreach (PotStep st in s.Steps()) {
+                    // tgφ реактивной энергии (Wр = Wа·tgφ) - оставлен: пользователь сам вписал «0,33» 10.12
+                    if (!st.Text.StartsWith("Потребление реактивной") && System.Text.RegularExpressions.Regex.IsMatch(st.Text, "=\\s?[0-9]")) nums += " [" + st.Text + "]";
+                    foreach (string mm in st.Math) {
+                        if (mm.StartsWith("ΔW_{а ТТ") || mm.StartsWith("ΔW_{а ТН")) continue;
+                        string bare = System.Text.RegularExpressions.Regex.Replace(mm.Replace("10^{-3}", ""), "_\\{[^}]*\\}|\\^\\{[^}]*\\}", "");
+                        if (System.Text.RegularExpressions.Regex.IsMatch(bare, "[0-9]")) nums += " [" + mm + "]";
+                    }
+                }
+                Eq("17.12: порядок расчёта - только формулы", nums.Length == 0 ? "да" : nums, "да");
                 Console.WriteLine("--- замечания при ошибках");
                 b.SetV("tr_ot", "L3, L4, L9, кот");
                 notes.Clear(); b.Scheme().Nodes(notes);
@@ -86,6 +98,7 @@ public static class T {
                 Eq("17.12: потери: строк КЛ 10 кВ (L1, L2) в таблицах", System.Text.RegularExpressions.Regex.Matches(pot, "АПвПу2г 3х240").Count.ToString(), "2");
                 Eq("17.12: потери: таблица низковольтных линий", pot.Contains("Низковольтные линии электропередачи:№") && pot.Contains("АВБбШв 4х16") ? "есть" : "нет", "есть");
                 Eq("17.12: потери: реактивная есть (трансформаторы)", pot.Contains("Wр = Wа·tgφ") ? "есть" : "нет", "есть");
+                Eq("17.12: потери: tgδ кабелей 10 кВ - в таблице", pot.Contains("q30, квар/кмtgδ") ? "есть" : "нет", "есть");
                 Panel content = (Panel)F(b, "content");
                 Control pc = (Control)F(((System.Collections.IList)F(b, "cards"))[3], "Panel");
                 content.AutoScrollPosition = new System.Drawing.Point(0, pc.Top - content.AutoScrollPosition.Y + 150);

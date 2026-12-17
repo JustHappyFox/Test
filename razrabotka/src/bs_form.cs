@@ -1559,16 +1559,16 @@ public class BsForm : Form {
             int one = 0;
             foreach (PotLine l in s.Lines) { if (!l.Low) hv = true; if (l.OnePhase) one++; }
             // 17.12 (образец Приложения 8): однофазные линии 0,22 кВ - в таблице сопротивление одного провода «Rф = R0 = r0·L»,
-            // в порядке расчёта «Rл = Rф + R0 = ... + ... = ... Ом» (ТКП формула (13)); вперемешку с трёхфазными - «Rл, Ом»
+            // в порядке расчёта - только формула «Rл = Rф + R0» (13), без чисел; вперемешку с трёхфазными - «Rл, Ом»
             bool all1 = one == s.Lines.Count;
             string rh = one == 0 ? "Rл = r0·L, Ом" : all1 ? "Rф = R0 = r0·L, Ом" : "Rл, Ом";
             List<string[]> rows = new List<string[]>();
             foreach (PotLine l in s.Lines) {
-                if (hv) rows.Add(new string[] { l.Name, PotScheme.N(l.U), l.Kind, l.Mark, PotScheme.N(l.L), PotScheme.N(l.R0), PotScheme.N(l.R), l.X0 >= 0 ? PotScheme.N(l.X0) : "-", l.X >= 0 ? PotScheme.N(l.X) : "-", l.Q30 >= 0 ? PotScheme.N(l.Q30) : "-" });
+                if (hv) rows.Add(new string[] { l.Name, PotScheme.N(l.U), l.Kind, l.Mark, PotScheme.N(l.L), PotScheme.N(l.R0), PotScheme.N(l.R), l.X0 >= 0 ? PotScheme.N(l.X0) : "-", l.X >= 0 ? PotScheme.N(l.X) : "-", l.Q30 >= 0 ? PotScheme.N(l.Q30) : "-", TgdText(l) });
                 else rows.Add(new string[] { l.Name, PotScheme.N(l.U), l.Kind, l.Mark, PotScheme.N(l.L), PotScheme.N(l.R0), PotScheme.N(all1 ? l.R / 2 : l.R) });
             }
-            if (hv) x.Append(Omml.Table(new string[] { "№", "Uн, кВ", "Вид", "Марка, сечение", "L, км", "r0, Ом/км", "Rл, Ом", "x0, Ом/км", "Xл, Ом", "q30, квар/км" }, rows,
-                new int[] { 500, 700, 600, 2300, 750, 900, 950, 850, 850, 900 }));
+            if (hv) x.Append(Omml.Table(new string[] { "№", "Uн, кВ", "Вид", "Марка, сечение", "L, км", "r0, Ом/км", "Rл, Ом", "x0, Ом/км", "Xл, Ом", "q30, квар/км", "tgδ" }, rows,
+                new int[] { 500, 700, 600, 1700, 750, 900, 950, 850, 850, 900, 600 }));
             else x.Append(Omml.Table(new string[] { "№", "Uн, кВ", "Вид", "Марка, сечение", "L, км", "r0, Ом/км", rh }, rows,
                 new int[] { 600, 900, 800, 3100, 1100, 1300, 1500 }));
             x.Append(Omml.P("Удельные сопротивления - ТКП 460-2017 (33240), приложение Б, или паспортные данные.", false, true));
@@ -1581,6 +1581,9 @@ public class BsForm : Form {
         }
         return x.ToString() + RestXml(s);
     }
+
+    // 17.12: tgδ кабеля 6-110 кВ (постоянные потери Qз·tgδ·T) - в таблице линий, в порядке расчёта только формулы
+    static string TgdText(PotLine l) { return !l.Low && l.Kind == "КЛ" && l.Q30 > 0 ? PotScheme.N(l.TgD) : "-"; }
 
     // 30.11: схема «деревом» - приборы учёта, трансформаторы и линии с колонкой «энергия (от чего)»
     void TreeXml(PotScheme s, StringBuilder x) {
@@ -1603,20 +1606,25 @@ public class BsForm : Form {
                 new int[] { 600, 1700, 800, 900, 900, 1000, 1000, 2300 }));
         }
         // 17.12: низковольтные - все однофазные: сопротивление одного провода «Rф = R0 = r0·L» (как в образце), иначе Rл
-        bool ph1 = false, all1 = true;
+        bool ph1 = false, all1 = true, xl = false;
         foreach (PotScheme.Node n in nodes) if (n.Line != null && n.Line.Low) { if (n.Line.OnePhase) ph1 = true; else all1 = false; }
+        // 17.12: реактивные потери высоковольтной линии считаются через Xл - тогда в таблице и x0, Xл
+        foreach (PotScheme.Node n in nodes) if (s.Reactive && n.Line != null && !n.Line.Low && n.Line.X > 0) xl = true;
         foreach (bool high in new bool[] { true, false }) {
             List<string[]> rows = new List<string[]>();
             foreach (PotScheme.Node n in nodes) {
                 if (n.Line == null || n.Line.Low == high) continue;
                 PotLine l = n.Line;
-                if (high) rows.Add(new string[] { l.Name, PotScheme.N(l.U), l.Mark, PotScheme.N(l.L), PotScheme.N(l.R0), PotScheme.N(l.R), l.Q30 >= 0 ? PotScheme.N(l.Q30) : "-", PotScheme.OtText(n) });
+                if (high && xl) rows.Add(new string[] { l.Name, PotScheme.N(l.U), l.Mark, PotScheme.N(l.L), PotScheme.N(l.R0), PotScheme.N(l.R), l.X >= 0 ? PotScheme.N(l.X) : "-", l.Q30 >= 0 ? PotScheme.N(l.Q30) : "-", TgdText(l), PotScheme.OtText(n) });
+                else if (high) rows.Add(new string[] { l.Name, PotScheme.N(l.U), l.Mark, PotScheme.N(l.L), PotScheme.N(l.R0), PotScheme.N(l.R), l.Q30 >= 0 ? PotScheme.N(l.Q30) : "-", TgdText(l), PotScheme.OtText(n) });
                 else rows.Add(new string[] { l.Name, PotScheme.Uv(l.U), l.Mark, PotScheme.N(l.L), PotScheme.N(l.R0), PotScheme.N(ph1 && all1 ? l.R / 2 : l.R), PotScheme.OtText(n) });
             }
             if (rows.Count == 0) continue;
             x.Append(Omml.P(high ? "Высоковольтные линии электропередачи:" : "Низковольтные линии электропередачи:", false, true));
-            if (high) x.Append(Omml.Table(new string[] { "№", "Uн, кВ", "Марка, сечение", "L, км", "r0, Ом/км", "Rл = r0·L, Ом", "q30, квар/км", "Энергия (от чего)" }, rows,
-                new int[] { 500, 700, 2100, 800, 900, 1100, 900, 2200 }));
+            if (high && xl) x.Append(Omml.Table(new string[] { "№", "Uн, кВ", "Марка, сечение", "L, км", "r0, Ом/км", "Rл = r0·L, Ом", "Xл, Ом", "q30, квар/км", "tgδ", "Энергия (от чего)" }, rows,
+                new int[] { 500, 700, 1600, 700, 800, 1000, 800, 900, 600, 1600 }));
+            else if (high) x.Append(Omml.Table(new string[] { "№", "Uн, кВ", "Марка, сечение", "L, км", "r0, Ом/км", "Rл = r0·L, Ом", "q30, квар/км", "tgδ", "Энергия (от чего)" }, rows,
+                new int[] { 500, 700, 1800, 800, 900, 1100, 900, 600, 1900 }));
             // 17.12: раньше при однофазных линиях вместо таблицы низковольтных линий шла одна строка-пояснение (таблица терялась)
             else x.Append(Omml.Table(new string[] { "№", "Uн, кВ", "Марка, сечение", "L, км", "r0, Ом/км", !ph1 ? "Rл = r0·L, Ом" : all1 ? "Rф = R0 = r0·L, Ом" : "Rл, Ом", "Энергия (от чего)" }, rows,
                 new int[] { 500, 800, 2600, 900, 1000, 1200, 2200 }));
