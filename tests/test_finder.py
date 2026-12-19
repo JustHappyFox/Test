@@ -830,8 +830,8 @@ class ReserveTests(unittest.TestCase):
                  "--min-premium", "3", "--min-interval-hours", "3.5", "--schedule-ahead", "0"]))
             asyncio.run(gf.cmd_post(client, a))
             st = gf.load_state(path)
-        self.assertEqual(sent, [12])                                   # опубликован тот, что кончится раньше
-        self.assertEqual([e["msg_id"] for e in st["queue"]], [13, 11])  # остальные — в запасе, по сроку
+        self.assertEqual(sent, [13])                                   # 19.12: опубликован самый большой приз
+        self.assertEqual([e["msg_id"] for e in st["queue"]], [12, 11])  # остальные — в запасе, по сроку
 
 
 class OrganizerHistoryTests(unittest.TestCase):
@@ -1142,8 +1142,9 @@ class MaxChannelsTests(OnePerChannelTests):
                  "--min-interval-hours", "3.5", "--schedule-ahead", "0", "--max-giveaway-channels", "4"]))
             asyncio.run(gf.cmd_post(c, a))
             st = gf.load_state(path)
-        self.assertEqual(c.forwards, [(20, None)])
-        self.assertEqual([e["msg_id"] for e in st["over_cap"]], [10])   # не в bad — в отдельный список
+        # 19.12 владелец: приз важнее списка — 5 каналов тоже публикуем (тут приз равный, он раньше кончится)
+        self.assertEqual(c.forwards, [(10, None)])
+        self.assertEqual([e["msg_id"] for e in st["queue"]], [20])
         self.assertNotIn(five["key"], st.get("bad", {}))
 
 
@@ -1243,6 +1244,27 @@ class AlternateKindTests(unittest.TestCase):
         ok = sorted([urgent, all1], key=gf.queue_order)
         self.assertIs(gf.pick_alternating(ok, "countries", now), urgent)  # скоро кончится — сразу
         self.assertIsNone(gf.pick_alternating([], "all", now))
+
+
+class PrizeFirstTests(unittest.TestCase):
+    """Владелец 19.12: приоритет — большая награда; крупный «горящий» — раньше."""
+
+    def test_biggest_prize_and_burning(self):
+        from datetime import datetime, timedelta, timezone
+        now = datetime(2026, 12, 19, 19, 0, tzinfo=timezone.utc)
+        e = lambda h, key: {"until": (now + timedelta(hours=h)).isoformat(), "countries": None, "key": key}  # noqa: E731
+        small = e(20, "1|g|1|0|500")
+        big = e(300, "1,2|g|50|0|5000")
+        prem = e(100, "1|g|1|6|0")                 # Premium 6 мес = 1500 ⭐
+        burning = e(10, "1,2,3,4,5|g|25|0|2500")   # кончится через 10 ч
+        tiny_burning = e(5, "1|g|1|0|500")
+        self.assertEqual(gf.prize_value(prem), 1500)
+        self.assertIs(gf.pick_by_prize([small, big, prem], now), big)
+        self.assertIs(gf.pick_by_prize([small, big, prem, burning], now), burning)
+        self.assertIs(gf.pick_by_prize([small, big, tiny_burning], now), big)   # мелкий горящий — не важнее
+        same = e(50, "9|g|1|0|5000")
+        self.assertIs(gf.pick_by_prize([big, same], now), same)                # равный приз — кто раньше
+        self.assertIsNone(gf.pick_by_prize([], now))
 
 
 class PinNextTests(unittest.TestCase):

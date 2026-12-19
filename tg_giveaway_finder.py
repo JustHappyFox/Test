@@ -1392,6 +1392,32 @@ def prize_per_channel(e: dict[str, Any]) -> float:
     return value / max(key_channels(e["key"]), 1)
 
 
+def prize_value(e: dict[str, Any]) -> int:
+    """Весь приз розыгрыша в звёздах (Premium — по цене подарка за звёзды)."""
+    try:
+        _, _, qty, months, stars = e["key"].split("|")
+        qty, months, stars = int(qty), int(months), int(stars)
+    except (KeyError, ValueError):
+        return 0
+    return stars if stars else qty * PREMIUM_IN_STARS.get(months, round(months * 1000 / 3))
+
+
+BURNING_MIN_STARS = 1000  # «горящий» крупный розыгрыш берём раньше остальных, чтобы не потерять
+
+
+def pick_by_prize(ok: list[dict[str, Any]], when: datetime) -> dict[str, Any] | None:
+    """Владелец 19.12: «приоритет имеет большая награда, вне зависимости от списка; а то ты публикуешь
+    розыгрыши на 500 звёзд, а там вон 2500 звёзд завтра истекают». Берём самый большой приз; но если
+    крупный (от BURNING_MIN_STARS) кончается меньше чем через URGENT_HOURS — сначала самый большой из таких.
+    При равном призе — кто раньше кончится."""
+    if not ok:
+        return None
+    order = lambda e: (-prize_value(e), queue_order(e))  # noqa: E731
+    burning = [e for e in ok if prize_value(e) >= BURNING_MIN_STARS
+               and datetime.fromisoformat(e["until"]) - when < timedelta(hours=URGENT_HOURS)]
+    return min(burning or ok, key=order)
+
+
 def one_per_channel(entries: list[dict[str, Any]], busy: set[int], bad: dict[str, str]) -> list[dict[str, Any]]:
     """Владелец 07.11: «не надо дублировать розыгрыши с одного канала; если активных 2 — брать самый жирный
     или самый простой; подписаться на 8 каналов за 500 звёзд — овер требование». От канала-организатора
@@ -1761,10 +1787,16 @@ async def cmd_post_scheduled(client: TelegramClient, args: argparse.Namespace) -
                         and e["key"] not in bad and datetime.fromisoformat(e["until"]) > now),
                        key=queue_order)
         ok = [e for e in queue if fits(e, next_at)]
-        entry = pinned_first(ok, pins) or pick_alternating(ok, st.get("last_kind"), next_at)
+        # владелец 19.12: большая награда — «вне зависимости от списка»: розыгрыши с >4 каналами тоже
+        ok_over = [e for e in over if e["key"] not in posted and e["key"] not in scheduled
+                   and e["key"] not in bad and fits(e, next_at)]
+        entry = pinned_first(ok + ok_over, pins) or pick_by_prize(ok + ok_over, next_at)
         if entry is not None and entry["link"].rstrip("/") in pins:
             log.info("Владелец поставил следующим: %s", entry["link"])
-        src = queue
+        src = over if entry is not None and entry in ok_over else queue
+        if entry is not None:
+            log.info("Самый большой приз: %s (~%d ⭐), каналов %d", entry["prize"], prize_value(entry),
+                     key_channels(entry["key"]))
         if entry is None:
             last = st.get("last_search")
             if scans >= 3:  # не больше трёх поисков за запуск
