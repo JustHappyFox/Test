@@ -1,0 +1,45 @@
+name: Переслать розыгрыш владельцу
+
+# Вручную: переслать розыгрыш из запаса владельцу (@GalArt_Off) в личку Dolli.
+# Та же группа, что у репоста: сессия Dolli не работает в двух местах одновременно.
+on:
+  workflow_dispatch:
+    inputs:
+      link:
+        description: "Ссылка на розыгрыш (t.me/канал/ID)"
+        type: string
+        required: true
+
+concurrency:
+  group: repost
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TG_API_ID: ${{ secrets.TG_API_ID }}
+      TG_API_HASH: ${{ secrets.TG_API_HASH }}
+      TG_STRING_SESSION: ${{ secrets.TG_STRING_SESSION }}
+      TG_TRANSPORT: tcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Состояние репоста (только чтение)
+        uses: actions/cache/restore@v4
+        with:
+          path: .state
+          key: repost-state-${{ github.run_id }}
+          restore-keys: repost-state-
+      - name: Переслать
+        env:
+          LINK: ${{ inputs.link }}
+        run: python tools/send_to_owner.py "$LINK"
