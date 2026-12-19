@@ -124,17 +124,27 @@ def parse_post_hours(value: str | None) -> tuple[int, int] | None:
     return a, b
 
 
-def parse_post_at(value: str | None) -> list[int]:
-    """'7,12,17,22' -> [7, 12, 17, 22]: часы публикаций по местному времени (владелец 21.11)."""
+def parse_post_at(value: str | None) -> list[float]:
+    """'7,12,17,22' -> [7, 12, 17, 22]; '7,10:45,14:30' -> [7, 10.75, 14.5]: время публикаций по местному
+    времени, часы или ЧЧ:ММ (владелец 21.11; 19.12 — «равномерно в течение дня»)."""
     if not value:
         return []
-    hours = sorted({int(x) for x in str(value).replace(" ", "").split(",") if x})
-    if not hours or not all(0 <= h <= 23 for h in hours):
-        raise ValueError(f"--post-at: нужны часы через запятую, например 7,12,17,22, а не {value!r}")
-    return hours
+    hours: set[float] = set()
+    for x in str(value).replace(" ", "").split(","):
+        if not x:
+            continue
+        h, _, mm = x.partition(":")
+        try:
+            t = int(h) + (int(mm) if mm else 0) / 60
+        except ValueError:
+            t = -1
+        if not (0 <= t < 24) or (mm and not 0 <= int(mm) < 60):
+            raise ValueError(f"--post-at: нужно время через запятую, например 7,10:45,14:30, а не {value!r}")
+        hours.add(int(t) if t == int(t) else t)
+    return sorted(hours)
 
 
-def slot_due(now: datetime, hours: list[int], tz_hours: float, last_bot: datetime | None,
+def slot_due(now: datetime, hours: list[float], tz_hours: float, last_bot: datetime | None,
              blocked_until: datetime | None, grace: timedelta,
              blocked_from: datetime | None = None) -> datetime:
     """Время поста по фиксированному расписанию. Если сейчас идёт окно слота (от его начала прошло
@@ -144,7 +154,7 @@ def slot_due(now: datetime, hours: list[int], tz_hours: float, last_bot: datetim
     его отложенный пост на ночь не должен отменять вечерний слот (24.11 так пропал слот 22:00)."""
     tz = timezone(timedelta(hours=tz_hours))
     loc = now.astimezone(tz)
-    slots = sorted(datetime(d.year, d.month, d.day, h, tzinfo=tz).astimezone(timezone.utc)
+    slots = sorted((datetime(d.year, d.month, d.day, tzinfo=tz) + timedelta(hours=h)).astimezone(timezone.utc)
                    for d in (loc.date() - timedelta(days=1), loc.date(), loc.date() + timedelta(days=1),
                              loc.date() + timedelta(days=2))
                    for h in hours)
@@ -2146,7 +2156,7 @@ def build_parser() -> argparse.ArgumentParser:
     ps.add_argument("--post-hours", metavar="С-ДО",
                     help="публиковать только в эти часы по местному времени, например 7-22 (ночью людей не будим)")
     ps.add_argument("--post-at", metavar="ЧАСЫ",
-                    help="публиковать строго в эти часы по местному времени, например 7,12,17,22 "
+                    help="публиковать строго в это время по местному времени, например 7,12,17,22 или 7,10:45,14:30 "
                          "(по одному посту на час; заменяет --post-hours и --min-interval-hours)")
     ps.add_argument("--slot-grace-hours", type=float, default=2.0, metavar="Ч",
                     help="для --post-at: сколько часов после начала слота ещё можно опубликовать его пост, "

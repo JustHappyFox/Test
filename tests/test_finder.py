@@ -1222,6 +1222,11 @@ class PostSlotsTests(unittest.TestCase):
 
     def test_parse(self):
         self.assertEqual(gf.parse_post_at("22, 7,12,17"), [7, 12, 17, 22])
+        self.assertEqual(gf.parse_post_at("7,10:45,14:30,18:15,22"), [7, 10.75, 14.5, 18.25, 22])
+        from datetime import datetime, timezone
+        now = datetime(2026, 12, 20, 7, 50, tzinfo=timezone.utc)   # 10:50 по Минску
+        due = gf.slot_due(now, [7, 10.75, 14.5, 18.25, 22], 3, None, None, timedelta(hours=2))
+        self.assertEqual(due, datetime(2026, 12, 20, 7, 45, tzinfo=timezone.utc))
         with self.assertRaises(ValueError):
             gf.parse_post_at("7,25")
 
