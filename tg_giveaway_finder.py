@@ -85,6 +85,10 @@ DEFAULT_AGGREGATORS = [
     # владелец нашёл 24.11 (в них каналы с розыгрышами, которых не было у нас)
     "@spasitelnitsa_giveaways", "@GiveawayFlash", "@lockpv", "@telegapremium2", "@guy_nft",
     "@spgiveawaychannel", "@FreebiesBelievers",
+    # владелец 19.12: каналы, которые репостнули наш розыгрыш (статистика поста «Поделились»)
+    "@Jayeze_Roozane", "@givifinder", "@ton_drops_me_stars", "@Prizesstarss", "@Gift_teIeggram",
+    "@Premium_Gratuit", "@st_pr_giveaway", "@IllusteriaNFT",
+    "@premium_tg_giveaway",  # только его репосты: свои розыгрыши — в чёрном списке
 ]
 
 # Значения по умолчанию для обычного и осторожного (--careful) режимов.
