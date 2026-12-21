@@ -17483,7 +17483,7 @@ public class DogovorForm : Form {
         foreach (Cell x in parts.Cells()) cardOfLater.Add(x.Ctl);
         g.Row(F("Тип счётчика в договоре (собирается сам, можно поправить)", T(p + "tip", 1, null), 2));
         // 30.11: у второго счётчика (отопление) бывает свой лицевой - для справки; пусто - лицевой договора
-        if (i == 2) g.Row(F("Свой лицевой счётчика 2 (для справки; пусто - как у договора)", T("ls_pu2", 1, "9 цифр"), 2));
+        if (i == 2) g.Row(F("Свой лицевой счётчика 2 (есть в базе - счётчик подтянется; пусто - как у договора)", T("ls_pu2", 1, "9 цифр"), 2));
         Label mn = meterNotes[i - 1];
         int mi = i;
         mn.Click += delegate { if (photoMeter[mi - 1] != null) { PutMeter(mi, true); MeterNote(mi); } };
@@ -17920,6 +17920,7 @@ public class DogovorForm : Form {
         if (key == "ls") Recheck(true, false);
         if (key == "ls_reuse") { baseAsked = null; ShowLs(); }
         if (key == "ls" || key == "ls_reuse") AskBase();
+        if (key == "ls_pu2" || key == "schetchikov") AskBase2();
         if (lastCert != null && (Array.IndexOf(CertKeys, key) >= 0 || key == "fio" || key == "kadastr")) CertNote();
         for (int i = 1; i <= 2; i++)
             if (photoMeter[i - 1] != null && (key == "pu" + i + "_zav" || key == "pu" + i + "_tip" || key == "pu" + i + "_pokaz" || key == "pu" + i + "_poverka")) MeterNote(i);
@@ -18141,19 +18142,7 @@ public class DogovorForm : Form {
         foreach (string k in new string[] { "fio", "np_tip", "np", "ulica_tip", "ulica", "dom", "korp", "kv" }) v[k] = b[k];
         v["telefon"] = b["tel"];
         v["selsovet"] = rec["ss"];
-        string tipch = rec["TIPCH"].Trim();
-        MeterType known = null;
-        if (tipch.Length > 0) foreach (MeterType m in lists.Meters()) if (MeterType.Same(m.Full, tipch)) known = m;
-        // полного типа нет в справочнике - хотя бы модель («СЕ-208BY ...» -> CE208BY): корпус и модификацию выберут из списков
-        string model = known != null ? known.Model : "", flat = FlatType(tipch);
-        if (known == null && flat.Length > 0)
-            foreach (MeterType m in lists.Meters()) if (FlatType(m.Model).Length > 0 && flat.StartsWith(FlatType(m.Model)) && m.Model.Length > model.Length) model = m.Model;
-        v["pu1_model"] = model;
-        v["pu1_korpus"] = known != null ? known.Case : "";
-        v["pu1_modif"] = known != null ? known.Mod : "";
-        v["pu1_tip"] = known != null ? known.Full : tipch;
-        v["pu1_zav"] = rec["NCH"].Trim();
-        v["pu1_poverka"] = BaseLink.Verification(rec["GODPR"], rec["KVP"]);
+        foreach (KeyValuePair<string, string> kv in MeterFromBase(1, rec)) v[kv.Key] = kv.Value;
         loading = true;
         try {
             foreach (KeyValuePair<string, string> kv in v) {
@@ -18168,15 +18157,7 @@ public class DogovorForm : Form {
             string adr = Address();
             if (V("adres") == autoAdres || V("adres").Length == 0) SetV("adres", adr);
             autoAdres = adr;
-            lastModel[1] = V("pu1_model");
-            lastCase[1] = V("pu1_korpus");
-            MeterLists(1, false);
-            string phase = MeterType.Phase(V("pu1_model"));
-            if (phase.Length > 0 && V("pu1_faz").Length == 0) SetV("pu1_faz", phase);
-            autoTip[1] = V("pu1_tip");
-            string modem = MeterType.Modem(V("pu1_modif"));
-            if (V("pu1_modem") == (autoModem[1] ?? "") || V("pu1_modem").Length == 0) SetV("pu1_modem", modem);
-            autoModem[1] = modem;
+            MeterAfterBase(1);
         } finally { loading = false; }
         dirty = true;
         unsavedAuto = true;
@@ -18184,6 +18165,91 @@ public class DogovorForm : Form {
         Recheck(false, true);
         RefreshState();
         headSub.Text = "Из базы подставлены Ф.И.О., телефон, адрес и счётчик - проверьте; сменился собственник - впишите нового в Ф.И.О.";
+        headSub.ForeColor = St.Good;
+    }
+
+    // счётчик i из записи базы: модель, корпус, модификация (по справочнику), тип, заводской номер, поверка; показания - нет
+    Dictionary<string, string> MeterFromBase(int i, Dictionary<string, string> rec) {
+        string p = "pu" + i + "_";
+        Dictionary<string, string> v = new Dictionary<string, string>();
+        string tipch = rec["TIPCH"].Trim();
+        MeterType known = null;
+        if (tipch.Length > 0) foreach (MeterType m in lists.Meters()) if (MeterType.Same(m.Full, tipch)) known = m;
+        // полного типа нет в справочнике - хотя бы модель («СЕ-208BY ...» -> CE208BY): корпус и модификацию выберут из списков
+        string model = known != null ? known.Model : "", flat = FlatType(tipch);
+        if (known == null && flat.Length > 0)
+            foreach (MeterType m in lists.Meters()) if (FlatType(m.Model).Length > 0 && flat.StartsWith(FlatType(m.Model)) && m.Model.Length > model.Length) model = m.Model;
+        v[p + "model"] = model;
+        v[p + "korpus"] = known != null ? known.Case : "";
+        v[p + "modif"] = known != null ? known.Mod : "";
+        v[p + "tip"] = known != null ? known.Full : tipch;
+        v[p + "zav"] = rec["NCH"].Trim();
+        v[p + "poverka"] = BaseLink.Verification(rec["GODPR"], rec["KVP"]);
+        return v;
+    }
+
+    // после подстановки счётчика i из базы: списки корпуса и модификации, фазность, модем
+    void MeterAfterBase(int i) {
+        string p = "pu" + i + "_";
+        lastModel[i] = V(p + "model");
+        lastCase[i] = V(p + "korpus");
+        MeterLists(i, false);
+        string phase = MeterType.Phase(V(p + "model"));
+        if (phase.Length > 0 && V(p + "faz").Length == 0) SetV(p + "faz", phase);
+        autoTip[i] = V(p + "tip");
+        string modem = MeterType.Modem(V(p + "modif"));
+        if (V(p + "modem") == (autoModem[i] ?? "") || V(p + "modem").Length == 0) SetV(p + "modem", modem);
+        autoModem[i] = modem;
+    }
+
+    // ---------- 21.12: счётчик 2 со своим лицевым («второй ПУ не подтягивается по лицевому») - из базы, как счётчик 1 ----------
+    string base2Asked;
+    Timer base2Wait;
+    readonly Dictionary<string, string> base2Filled = new Dictionary<string, string>();
+
+    // два счётчика и у второго вписан свой лицевой (9 цифр или 13 с припиской) - через полсекунды найти его в базе
+    void AskBase2() {
+        if (V("schetchikov") == "1 счётчик") { base2Asked = null; return; }
+        string nab = BaseLink.Nab(Digits(V("ls_pu2")));
+        if (nab.Length != 9 || nab == base2Asked) return;
+        base2Asked = nab;
+        if (base2Wait == null) {
+            base2Wait = new Timer();
+            base2Wait.Interval = 500;
+            base2Wait.Tick += delegate {
+                base2Wait.Stop();
+                string n = base2Asked;
+                if (n == null) return;
+                headSub.Text = "Ищу лицевой счётчика 2 (" + n + ") в базе...";
+                headSub.ForeColor = St.Hint;
+                BaseShare.Lookup(this, memory, n, delegate(Dictionary<string, string> rec, string err) { FromBase2(n, rec, err); });
+            };
+        }
+        base2Wait.Stop();
+        base2Wait.Start();
+    }
+
+    // ответ базы по лицевому счётчика 2: тип, номер, поверка - в пустые поля счётчика 2 и в подставленные раньше (поправленное
+    // руками остаётся); показания - нет
+    void FromBase2(string nab, Dictionary<string, string> rec, string err) {
+        if (V("schetchikov") == "1 счётчик" || BaseLink.Nab(Digits(V("ls_pu2"))) != nab) return;
+        if (err != null) { headSub.Text = "База недоступна (" + err + ") - счётчик 2 впишите сами"; headSub.ForeColor = St.Warn; return; }
+        if (rec == null) { headSub.Text = "Лицевого счётчика 2 (" + nab + ") в базе нет - счётчик 2 впишите сами"; headSub.ForeColor = St.Warn; return; }
+        loading = true;
+        try {
+            foreach (KeyValuePair<string, string> kv in MeterFromBase(2, rec)) {
+                string cur = V(kv.Key), before;
+                if (cur.Length == 0 || base2Filled.TryGetValue(kv.Key, out before) && before == cur) SetV(kv.Key, kv.Value);
+                base2Filled[kv.Key] = kv.Value;
+            }
+            MeterAfterBase(2);
+        } finally { loading = false; }
+        dirty = true;
+        unsavedAuto = true;
+        Enable();
+        Recheck(false, true);
+        RefreshState();
+        headSub.Text = "Счётчик 2 подставлен из базы по лицевому " + nab + " (тип, номер, поверка) - проверьте";
         headSub.ForeColor = St.Good;
     }
 

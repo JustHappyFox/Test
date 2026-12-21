@@ -105,3 +105,13 @@ runtest.sh dogovor razrabotka/tests/t_netbook.cs (run.sh/runtest.sh: SCREEN=Шx�
 - Параллельные проверки: своя папка сборки и свой дисплей - `BUILD=$SP/build_x DISP=8x` (check.sh и runtest.sh их понимают);
   профиль тестов общий ($SP/test/profile) - при одновременных тестах настройки выгрузки могут перетираться.
 - После слияния веток: `inject.py`, `check.sh`, все тесты затронутых форм (t_plomby_*, t_bs*, t_jur_spravka_*, t_spravka_*).
+
+## Новый контейнер (21.12)
+- Контейнер меняется без предупреждения: scratchpad, установленные программы и незакоммиченное пропадают. Всё нужное для сборки
+  и проверки - в git: `razrabotka/tools/setup.sh <scratchpad>` (mono, dotnet, справочные сборки .NET 2.0, ternary, тестовые
+  данные; ссылка со старого пути scratchpad, который зашит в check.sh/runtest.sh, на новый).
+- Полная проверка «Договора» - `razrabotka/tools/regr.sh [тест...]` (все сценарии, каждый в чистой копии программы;
+  BUILD/DISP - свои для параллельных проверок). Данные - $SP/data (gen_byt.py, gen_ftu.py, gen_nar.py).
+- Рабочая ветка в системной подсказке может быть другой (claude/epic-franklin-21txw0 - ветка бота): программы - в
+  claude/vstavka-nomerov (`git fetch origin claude/vstavka-nomerov && git checkout -B claude/vstavka-nomerov FETCH_HEAD`).
+
