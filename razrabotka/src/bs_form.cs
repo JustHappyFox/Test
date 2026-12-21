@@ -739,7 +739,9 @@ public class BsForm : Form {
         pu.Edited += delegate(int row, int col) {
             if (col == 0 && row < moshn.Count && (moshn.Cell(row, 0).Length == 0 || lists.Get("БС: точка учёта").Contains(moshn.Cell(row, 0)))) moshn.SetCell(row, 0, pu.Cell(row, 0));
             if (col == 1) { TypeFill(row); RazrFor(row); }
-            if (col == 1 || col == 5 || col == 11) ZerosFor(row);
+            // 21.12: показания (col 5) - не на каждую клавишу: «0» сбрасывался в «000000,00» с курсором в начало, зоны «Т1 ...; Т2 ...»
+            // стирались; пустые и без цифр - нулями по разрядности в документе (Compose)
+            if (col == 1 || col == 11) ZerosFor(row);
             if (col == 8 || col == 9) KFor(row);
             if (col == 3 || col == 4 || col == 8) UchetFromPu(row);
         };
@@ -1449,7 +1451,7 @@ public class BsForm : Form {
     void ZerosFor(int row) {
         if (pu.Cell(row, 11).Length == 0) pu.SetCell(row, 11, "6+2");
         string v = pu.Cell(row, 5);
-        if (!Digits(v) || v.Replace("0", "").Replace(",", "").Replace(".", "").Length == 0) pu.SetCell(row, 5, Zeros(pu.Cell(row, 11)));
+        if (!HasDigit(v) || (Digits(v) && v.Replace("0", "").Replace(",", "").Replace(".", "").Length == 0)) pu.SetCell(row, 5, Zeros(pu.Cell(row, 11)));
     }
 
     public PotScheme Scheme() {

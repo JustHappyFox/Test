@@ -19615,7 +19615,9 @@ public class DogovorForm : Form {
             if (V("podp").Length == 0) { List<string[]> s = lists.Signers(); if (s.Count > 0) { SetV("podp", s[0][0]); SetV("podp_dolzh", s[0][1]); SetV("podp_fio", s[0][2]); SetV("podp_dov", s[0][3]); SetV("podp_inic", s[0][4]); } }
             SetV("ls_pre", "5002");
             baseAsked = null;
+            base2Asked = null;
             baseFilled.Clear();
+            base2Filled.Clear();
             SetV("np_tip", "д.");
             SetV("ulica_tip", "ул.");
             baseFilled["np_tip"] = "д.";
@@ -20963,7 +20965,7 @@ public class SpravkaForm : Form {
         int i = meters.IndexOf(m) + 1;
         if (i < 1 || BaseLink.Nab(DigitsOnly(MV(m, "ls"))) != nab) return;     // ПУ убрали или лицевой уже другой
         string who = meters.Count > 1 ? "ПУ " + i + ": " : "";
-        if (err != null) { Note(who + "база недоступна (" + err + ") - впишите сами; папка базы - в главном меню «База абонентов…»", St.Warn); return; }
+        if (err != null) { m.Asked = ""; Note(who + "база недоступна (" + err + ") - впишите сами; папка базы - в главном меню «База абонентов…»", St.Warn); return; }
         // 27.11: не занят ли лицевой - у каждого ПУ (и у второго). Справка из перевода из юр в физ - лицевой новый: занят - ошибка
         bool newLs = JurInfo != null;
         if (rec == null) {
@@ -21130,6 +21132,8 @@ public class SpravkaForm : Form {
         n = Math.Max(1, n);
         while (meters.Count > n) { MeterBlock m = meters[meters.Count - 1]; meters.Remove(m); meterCard.Panel.Controls.Remove(m.Box); m.Box.Dispose(); }
         while (meters.Count < n) meters.Add(NewMeter());
+        // 21.12: данные справки заменяются целиком (новая, из договора, сохранённая) - лицевые ищутся в базе заново, и тот же тоже
+        foreach (MeterBlock mb in meters) { mb.Asked = ""; mb.Filled.Clear(); mb.Force = false; if (mb.Wait != null) mb.Wait.Stop(); }
         RebuildMeters();
     }
 
@@ -22874,6 +22878,9 @@ public class NaryadForm : Form {
             SetV("inzh", Engineers().Contains(eng) ? eng : First(Engineers()));
             SetV("nach", memory.Get("НарядНачальник", memory.Get("СправкаНачальник", First(Names()))));
             ResetAutos();
+            asked = "";          // 21.12: новый наряд - тот же лицевой снова ищется в базе
+            filled.Clear();
+            force = false;
             savedFile = null;
         } finally { loading = false; }
         dirty = false;
@@ -27299,7 +27306,7 @@ public class JurPick : Form {
         string ls = FlatLs.Digits(lsBox.Text);
         if (ls.Length == 9) v.Add(new string[] { "ls", FlatLs.Digits(prefixBox.Text) + ls });
         // 30.11: свой лицевой второго счётчика (9 цифр; в договоре - поле у счётчика 2, оттуда - в справку)
-        if (ch.Count == 2) { string l2 = FlatLs.Digits(ls2Box.Text); if (l2.Length > 0) v.Add(new string[] { "ls_pu2", l2 }); }
+        if (ch.Count == 2) { string l2 = FlatLs.Digits(ls2Box.Text); if (l2.Length == 9) v.Add(new string[] { "ls_pu2", l2 }); }
         return v;
     }
 
@@ -28887,7 +28894,9 @@ public class BsForm : Form {
         pu.Edited += delegate(int row, int col) {
             if (col == 0 && row < moshn.Count && (moshn.Cell(row, 0).Length == 0 || lists.Get("БС: точка учёта").Contains(moshn.Cell(row, 0)))) moshn.SetCell(row, 0, pu.Cell(row, 0));
             if (col == 1) { TypeFill(row); RazrFor(row); }
-            if (col == 1 || col == 5 || col == 11) ZerosFor(row);
+            // 21.12: показания (col 5) - не на каждую клавишу: «0» сбрасывался в «000000,00» с курсором в начало, зоны «Т1 ...; Т2 ...»
+            // стирались; пустые и без цифр - нулями по разрядности в документе (Compose)
+            if (col == 1 || col == 11) ZerosFor(row);
             if (col == 8 || col == 9) KFor(row);
             if (col == 3 || col == 4 || col == 8) UchetFromPu(row);
         };
@@ -29597,7 +29606,7 @@ public class BsForm : Form {
     void ZerosFor(int row) {
         if (pu.Cell(row, 11).Length == 0) pu.SetCell(row, 11, "6+2");
         string v = pu.Cell(row, 5);
-        if (!Digits(v) || v.Replace("0", "").Replace(",", "").Replace(".", "").Length == 0) pu.SetCell(row, 5, Zeros(pu.Cell(row, 11)));
+        if (!HasDigit(v) || (Digits(v) && v.Replace("0", "").Replace(",", "").Replace(".", "").Length == 0)) pu.SetCell(row, 5, Zeros(pu.Cell(row, 11)));
     }
 
     public PotScheme Scheme() {
@@ -34530,7 +34539,8 @@ public class SealBatch {
             else if (k == "должность") b.Post = v;
             else if (k == "колонки") int.TryParse(v, out b.Layout);
             else if (k.StartsWith("пломба.")) {
-                string[] parts = v.Split('|');
+                // 21.12: ячейки экранированы по отдельности (Save) - резать строку файла как есть, без общего Unescape («\» терялась)
+                string[] parts = line.Substring(eq + 1).Split('|');
                 string[] h = new string[SealRow.Cols];
                 for (int i = 0; i < SealRow.Cols; i++) h[i] = i < parts.Length && parts[i] != "\u0001" ? Memory.Unescape(parts[i].Replace("¦", "|")) : null;
                 b.Hand[k.Substring(7)] = h;
@@ -35333,7 +35343,10 @@ public class PlombyForm : Form {
             if (o.First.Length == b.First.Length && o.FirstValue < b.FirstValue + b.Count && b.FirstValue < o.FirstValue + o.Count)
                 MessageBox.Show(this, "Номера пересекаются с партией " + o.Title + ". Партия всё равно создана - проверьте номера.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         Directory.CreateDirectory(dir);
-        b.File = Path.Combine(dir, b.First + "-" + b.Last + ".txt");
+        // 21.12: такая партия уже есть (те же номера) - её файл не затирать (вписанное в отчёт пропало бы): новая - в файл рядом
+        string fn = Path.Combine(dir, b.First + "-" + b.Last + ".txt");
+        for (int n = 2; System.IO.File.Exists(fn); n++) fn = Path.Combine(dir, b.First + "-" + b.Last + " (" + n + ").txt");
+        b.File = fn;
         b.Save();
         memory.Values["ПломбыФИО"] = fio;
         memory.Values["ПломбыДолжность"] = post;
