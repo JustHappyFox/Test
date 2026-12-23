@@ -33,6 +33,7 @@ import csv
 import itertools
 import json
 import logging
+import math
 import os
 import random
 import re
@@ -1419,15 +1420,22 @@ def prize_value(e: dict[str, Any]) -> int:
 BURNING_MIN_STARS = 1000  # «горящий» крупный розыгрыш берём раньше остальных, чтобы не потерять
 
 
+def prize_score(e: dict[str, Any]) -> float:
+    """Приз с поправкой на число каналов для подписки: приз / √каналов.
+    Владелец 23.12: «чем 1 премиум или 500 звёзд с подпиской на 10 каналов, лучше 500 звёзд на 1 канал».
+    Но крупный приз всё равно побеждает (19.12: 2500 ⭐ на 5 каналов важнее 500 ⭐ на 1)."""
+    return prize_value(e) / math.sqrt(max(key_channels(e.get("key", "")), 1))
+
+
 def pick_by_prize(ok: list[dict[str, Any]], when: datetime) -> dict[str, Any] | None:
     """Владелец 19.12: «приоритет имеет большая награда, вне зависимости от списка; а то ты публикуешь
-    розыгрыши на 500 звёзд, а там вон 2500 звёзд завтра истекают». Берём самый большой приз; но если
-    крупный (от BURNING_MIN_STARS) кончается меньше чем через URGENT_HOURS — сначала самый большой из таких.
-    При равном призе — кто раньше кончится."""
+    розыгрыши на 500 звёзд, а там вон 2500 звёзд завтра истекают». 23.12: много каналов — минус.
+    Берём лучший prize_score; но если крупный (score от BURNING_MIN_STARS) кончается меньше чем через
+    URGENT_HOURS — сначала лучший из таких. При равенстве — кто раньше кончится."""
     if not ok:
         return None
-    order = lambda e: (-prize_value(e), queue_order(e))  # noqa: E731
-    burning = [e for e in ok if prize_value(e) >= BURNING_MIN_STARS
+    order = lambda e: (-prize_score(e), queue_order(e))  # noqa: E731
+    burning = [e for e in ok if prize_score(e) >= BURNING_MIN_STARS
                and datetime.fromisoformat(e["until"]) - when < timedelta(hours=URGENT_HOURS)]
     return min(burning or ok, key=order)
 
@@ -1809,8 +1817,8 @@ async def cmd_post_scheduled(client: TelegramClient, args: argparse.Namespace) -
             log.info("Владелец поставил следующим: %s", entry["link"])
         src = over if entry is not None and entry in ok_over else queue
         if entry is not None:
-            log.info("Самый большой приз: %s (~%d ⭐), каналов %d", entry["prize"], prize_value(entry),
-                     key_channels(entry["key"]))
+            log.info("Самый большой приз: %s (~%d ⭐), каналов %d, оценка %.0f", entry["prize"], prize_value(entry),
+                     key_channels(entry["key"]), prize_score(entry))
         if entry is None:
             last = st.get("last_search")
             if scans >= 3:  # не больше трёх поисков за запуск

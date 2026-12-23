@@ -1142,9 +1142,9 @@ class MaxChannelsTests(OnePerChannelTests):
                  "--min-interval-hours", "3.5", "--schedule-ahead", "0", "--max-giveaway-channels", "4"]))
             asyncio.run(gf.cmd_post(c, a))
             st = gf.load_state(path)
-        # 19.12 владелец: приз важнее списка — 5 каналов тоже публикуем (тут приз равный, он раньше кончится)
-        self.assertEqual(c.forwards, [(10, None)])
-        self.assertEqual([e["msg_id"] for e in st["queue"]], [20])
+        # 23.12 владелец: при равном призе меньше каналов — лучше; 5 каналов не выкидываем, а откладываем
+        self.assertEqual(c.forwards, [(20, None)])
+        self.assertEqual([e["msg_id"] for e in st.get("over_cap", [])], [10])
         self.assertNotIn(five["key"], st.get("bad", {}))
 
 
@@ -1270,6 +1270,20 @@ class PrizeFirstTests(unittest.TestCase):
         same = e(50, "9|g|1|0|5000")
         self.assertIs(gf.pick_by_prize([big, same], now), same)                # равный приз — кто раньше
         self.assertIsNone(gf.pick_by_prize([], now))
+
+    def test_many_channels_penalized(self):
+        from datetime import datetime, timedelta, timezone
+        now = datetime(2026, 12, 23, 15, 0, tzinfo=timezone.utc)
+        e = lambda h, key: {"until": (now + timedelta(hours=h)).isoformat(), "countries": None, "key": key}  # noqa: E731
+        ch = lambda n: ",".join(str(i) for i in range(1, n + 1))  # noqa: E731
+        one_500 = e(100, "1|g|1|0|500")
+        prem_11 = e(50, ch(11) + "|g|1|3|0")       # Premium 3 мес на 11 каналов, кончается раньше
+        stars_10 = e(20, ch(10) + "|g|5|0|500")    # 500 ⭐ на 10 каналов
+        self.assertIs(gf.pick_by_prize([prem_11, stars_10, one_500], now), one_500)
+        big_5 = e(200, ch(5) + "|g|25|0|2500")     # крупный приз на 5 каналов всё равно важнее
+        self.assertIs(gf.pick_by_prize([one_500, big_5], now), big_5)
+        prem_11_burning = e(5, ch(11) + "|g|1|3|0")
+        self.assertIs(gf.pick_by_prize([prem_11_burning, one_500], now), one_500)
 
 
 class PinNextTests(unittest.TestCase):
