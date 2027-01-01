@@ -90,6 +90,7 @@ DEFAULT_AGGREGATORS = [
     "@Jayeze_Roozane", "@givifinder", "@ton_drops_me_stars", "@Prizesstarss", "@Gift_teIeggram",
     "@Premium_Gratuit", "@st_pr_giveaway", "@IllusteriaNFT",
     "@premium_tg_giveaway",  # только его репосты: свои розыгрыши — в чёрном списке
+    "@baotoy",  # владелец 01.01: агрегатор
 ]
 
 # Значения по умолчанию для обычного и осторожного (--careful) режимов.
