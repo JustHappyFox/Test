@@ -91,6 +91,8 @@ DEFAULT_AGGREGATORS = [
     "@Premium_Gratuit", "@st_pr_giveaway", "@IllusteriaNFT",
     "@premium_tg_giveaway",  # только его репосты: свои розыгрыши — в чёрном списке
     "@baotoy",  # владелец 01.01: агрегатор
+    "@amogiveawayko", "@Giveaway_Prizes", "@giveawaykho", "@addlist_premium",
+    "@GiveawayAnnouncements",  # владелец 01.01: агрегаторы
 ]
 
 # Значения по умолчанию для обычного и осторожного (--careful) режимов.
